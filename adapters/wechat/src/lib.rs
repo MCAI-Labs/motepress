@@ -1,0 +1,194 @@
+//! Draft-only WeChat adapter. Network activity is explicit.
+mod api;
+mod layout;
+use anyhow::{Context, Result, bail, ensure};
+use api::{Api, Wechat};
+pub use layout::{Picture, Plan};
+use scraper::{Html, Selector};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::{
+    fs::{self, File},
+    io::Write,
+    path::Path,
+};
+
+#[derive(Serialize, Deserialize, Default)]
+struct Progress {
+    urls: Vec<String>,
+    cover: Option<String>,
+    pending: bool,
+    id: Option<String>,
+}
+impl Progress {
+    fn store(&self, path: &Path) -> Result<()> {
+        let mut f = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
+        f.write_all(&serde_json::to_vec(self)?)?;
+        f.as_file().sync_all()?;
+        f.persist(path)?;
+        Ok(())
+    }
+}
+
+fn inspect(api: &impl Api, expected: &str, title: &str) -> Result<Vec<String>> {
+    ensure!(
+        !expected.trim().is_empty() && expected != title,
+        "choose a distinct existing account draft as witness"
+    );
+    let (mut offset, mut known, mut matches) = (0, false, Vec::new());
+    loop {
+        let page = api.list(offset)?;
+        let total = page["total_count"]
+            .as_u64()
+            .context("missing draft count")?;
+        let items = page["item"].as_array().context("missing draft list")?;
+        for item in items {
+            for news in item["content"]["news_item"]
+                .as_array()
+                .context("invalid draft summary")?
+            {
+                let name = news["title"].as_str().context("missing draft title")?;
+                known |= name.trim() == expected.trim();
+                if name.trim() == title.trim() {
+                    matches.push(
+                        item["media_id"]
+                            .as_str()
+                            .context("missing draft id")?
+                            .to_owned(),
+                    );
+                }
+            }
+        }
+        offset += items.len() as u64;
+        if offset >= total {
+            break;
+        }
+        ensure!(!items.is_empty(), "incomplete draft page");
+    }
+    ensure!(known, "account witness not found, no writes performed");
+    Ok(matches)
+}
+
+fn summarize(html: &str) -> (String, Vec<String>) {
+    let doc = Html::parse_fragment(html);
+    let text = doc
+        .root_element()
+        .text()
+        .flat_map(str::split_whitespace)
+        .collect();
+    let urls = doc
+        .select(&Selector::parse("img").unwrap())
+        .map(|img| {
+            img.value()
+                .attr("data-src")
+                .or_else(|| img.value().attr("src"))
+                .unwrap_or("")
+                .trim_start_matches("https:")
+                .trim_start_matches("http:")
+                .to_owned()
+        })
+        .collect();
+    (text, urls)
+}
+
+fn verify(api: &impl Api, id: &str, payload: &Value) -> Result<()> {
+    let remote = api.get(id)?;
+    let items = remote["news_item"].as_array().context("missing readback")?;
+    ensure!(items.len() == 1, "expected single article draft");
+    let actual = &items[0];
+    let want = &payload["articles"][0];
+    for key in [
+        "title",
+        "author",
+        "thumb_media_id",
+        "digest",
+        "content_source_url",
+    ] {
+        if want[key] != "" {
+            ensure!(actual[key] == want[key], "draft present, {key} differs");
+        }
+    }
+    let html = actual["content"].as_str().context("missing article body")?;
+    ensure!(
+        summarize(html) == summarize(want["content"].as_str().unwrap()),
+        "draft present, text or image sequence differs"
+    );
+    Ok(())
+}
+
+pub fn save(plan: &Plan, workspace: &Path, account: &str, expected: &str) -> Result<()> {
+    let (api, app) = Wechat::connect(account)?;
+    execute(&api, plan, workspace, &app, expected)
+}
+
+fn execute(api: &impl Api, plan: &Plan, workspace: &Path, app: &str, expected: &str) -> Result<()> {
+    let folder = workspace
+        .join("wechat")
+        .join(format!("{:x}", Sha256::digest(app)));
+    fs::create_dir_all(&folder)?;
+    let lock = File::create(folder.join("draft.lock"))?;
+    lock.try_lock()
+        .context("another draft operation is in progress")?;
+    let mut hash = Sha256::new();
+    let mut fingerprints = Vec::new();
+    for p in &plan.images {
+        fingerprints.push(format!("{:x}", Sha256::digest(&p.data)));
+    }
+    hash.update(Sha256::digest(&plan.cover.data));
+    hash.update(serde_json::to_vec(&plan.payload("cover", &fingerprints)?)?);
+    let path = folder.join(format!("{:x}.json", hash.finalize()));
+    let mut progress: Progress = if path.try_exists()? {
+        serde_json::from_slice(&fs::read(&path)?)?
+    } else {
+        Progress::default()
+    };
+    let found = inspect(api, expected, &plan.title)?;
+    if let Some(id) = &progress.id {
+        let payload = plan.payload(
+            progress.cover.as_deref().context("missing cover receipt")?,
+            &progress.urls,
+        )?;
+        return verify(api, id, &payload);
+    }
+    if progress.pending {
+        ensure!(
+            found.len() == 1,
+            "unresolved draft/add, reconcile in WeChat before retrying"
+        );
+        let payload = plan.payload(
+            progress.cover.as_deref().context("missing cover receipt")?,
+            &progress.urls,
+        )?;
+        verify(api, &found[0], &payload)?;
+        progress.id = Some(found[0].clone());
+        progress.pending = false;
+        return progress.store(&path);
+    }
+    if !found.is_empty() {
+        bail!("same title already exists, refused duplicate or overwrite");
+    }
+    for photo in plan.images.iter().skip(progress.urls.len()) {
+        progress.urls.push(api.upload(photo, false)?);
+        progress.store(&path)?;
+    }
+    if progress.cover.is_none() {
+        progress.cover = Some(api.upload(&plan.cover, true)?);
+        progress.store(&path)?;
+    }
+    let payload = plan.payload(progress.cover.as_deref().unwrap(), &progress.urls)?;
+    ensure!(
+        inspect(api, expected, &plan.title)?.is_empty(),
+        "same title appeared during upload"
+    );
+    progress.pending = true;
+    progress.store(&path)?;
+    let id = api.add(&payload)?;
+    progress.id = Some(id.clone());
+    progress.pending = false;
+    progress.store(&path)?;
+    verify(api, &id, &payload)
+}
+
+#[cfg(test)]
+mod tests;

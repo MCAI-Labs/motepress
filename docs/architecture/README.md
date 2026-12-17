@@ -2,7 +2,7 @@
 
 [English README](../../README.md) · [中文入口](../../README.zh-CN.md) · [路线图](../../ROADMAP.md)
 
-## Running today · v0.1
+## Local preview · v0.1+
 
 The CLI imports a local document into a versioned, portable article. A renderer takes an article and a built-in theme and returns HTML. Only the CLI chooses output paths. Content processing has no access to platform credentials or publishing functions.
 
@@ -56,6 +56,6 @@ flowchart LR
 
 ### 草稿写入与发布分离
 
-拟定流程为本地预检 → 核实账号及权限 → 上传并记录素材 → 创建草稿 → 回读核对。以运营主体、渠道、版本和操作构成幂等键。超时标记为待核对，先查远端再决定是否重试。校验标题、作者、图片顺序、封面和正文摘要，平台可能清洗样式，仍需手机预览。
+v0.2 由 [adapters/wechat](../../adapters/wechat) 实现单账号流程，CLI 默认离线，详见[微信指南](../platforms/wechat.md)。流程为本地预检 → 核实账号及权限 → 上传并记录素材 → 创建草稿 → 回读核对。工作空间按 AppID 哈希隔离，文件锁串行写入，正文、元数据与图片摘要标识本地回执。跨机器操作仍需人工协调。超时标记为待核对，先查远端再决定是否重试。校验标题、作者、图片顺序、封面和正文摘要，平台可能清洗样式，仍需手机预览。
 
-未来发布应持有独立权限和限定具体版本的审批记录，修改稿件将使审批失效。撤销授权后停止未执行的任务。日志不记录凭据、带令牌的 URL、正文或图片。v0.1 没有远端写入操作。
+未来发布应持有独立权限和限定具体版本的审批记录，修改稿件将使审批失效。撤销授权后停止未执行的任务。日志不记录凭据、带令牌的 URL、正文或图片。v0.2 仅允许素材上传和草稿新增。

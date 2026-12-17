@@ -23,3 +23,5 @@ jobs:
           target/debug/motepress import examples/first-frame.md
           target/debug/motepress preview RS-DEMO --theme paper-letter
           grep -q '一帧画面有多大' .motepress/previews/RS-DEMO-paper-letter.html
+          target/debug/motepress draft examples/wechat.md --theme paper-letter
+          grep -q '示例作者' .motepress/previews/WX-DEMO-paper-letter-wechat.html

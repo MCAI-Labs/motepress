@@ -19,6 +19,32 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Action {
+    /// Prepare an inline WeChat draft. Only --save contacts WeChat.
+    Draft {
+        input: String,
+        #[arg(long,default_value="wechat",value_parser=["wechat"])]
+        platform: String,
+        #[arg(long, default_value = "paper-letter")]
+        theme: String,
+        #[arg(long)]
+        author: Option<String>,
+        #[arg(long, default_value = "")]
+        digest: String,
+        #[arg(long, default_value = "")]
+        source: String,
+        /// Optional local JPEG or PNG byline portrait
+        #[arg(long)]
+        avatar: Option<PathBuf>,
+        /// Local Keychain alias, required with --save
+        #[arg(long, requires = "save")]
+        account: Option<String>,
+        /// Exact title of a different, known draft in the target account
+        #[arg(long, requires = "save")]
+        expect_draft: Option<String>,
+        /// Upload media, save a single draft and verify by reading it back
+        #[arg(long,requires_all=["account","expect_draft"])]
+        save: bool,
+    },
     /// List bundled themes
     Themes,
     /// Save a private snapshot of Markdown and local images
@@ -87,6 +113,62 @@ fn read(workspace: &Path, input: &str) -> Result<Article> {
 fn main() -> Result<()> {
     let Cli { workspace, action } = Cli::parse();
     match action {
+        Action::Draft {
+            input,
+            theme,
+            author,
+            digest,
+            source,
+            avatar,
+            account,
+            expect_draft,
+            save: live,
+            ..
+        } => {
+            let mut article = read(&workspace, &input)?;
+            if let Some(author) = author {
+                article.meta.author = author;
+            }
+            let portrait = avatar
+                .map(|path| -> Result<_> {
+                    let info = fs::metadata(&path)?;
+                    ensure!(
+                        info.is_file() && info.len() <= 10 * 1024 * 1024,
+                        "invalid portrait or over 10 MiB"
+                    );
+                    Ok(fs::read(path)?)
+                })
+                .transpose()?;
+            let plan = motepress_wechat::Plan::new(
+                &article,
+                &theme,
+                &digest,
+                &source,
+                portrait.as_deref(),
+            )?;
+            let path = workspace
+                .join("previews")
+                .join(format!("{}-{theme}-wechat.html", article.meta.id));
+            save(&path, plan.preview().as_bytes(), true)?;
+            println!(
+                "{} · {} · cover {} B · body images {:?} B",
+                plan.title,
+                plan.author,
+                plan.cover.data.len(),
+                plan.images.iter().map(|p| p.data.len()).collect::<Vec<_>>()
+            );
+            if live {
+                motepress_wechat::save(
+                    &plan,
+                    &workspace,
+                    &account.context("missing account")?,
+                    &expect_draft.context("missing witness")?,
+                )?;
+                println!("WeChat draft verified by readback. No publication requested.");
+            } else {
+                println!("Offline preview only. No uploads or API calls.");
+            }
+        }
         Action::Themes => {
             for (id, _) in motepress_theme::THEMES {
                 println!("{id:18} {}", motepress_theme::find(id)?.name);

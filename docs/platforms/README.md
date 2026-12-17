@@ -1,6 +1,6 @@
 # Channel capabilities · 渠道能力
 
-Only local HTML is implemented in v0.1. Remote operations require an adapter, a verified account and explicit scope. The following are design targets, not statements of API availability.
+v0.2 supports offline previews and [WeChat draft creation and readback](wechat.md). Other channels below are design targets.
 
 | 渠道 | 首选输出 | 第一个验收目标 |
 | --- | --- | --- |

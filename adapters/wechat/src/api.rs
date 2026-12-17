@@ -1,0 +1,281 @@
+//! The production client has a fixed origin, no redirects and no automatic write retries.
+use super::Picture;
+use anyhow::{Context, Result, bail, ensure};
+use reqwest::{
+    blocking::{Client, RequestBuilder, multipart},
+    redirect, retry,
+};
+use serde_json::{Value, json};
+use std::time::Duration;
+
+pub(crate) trait Api {
+    fn list(&self, offset: u64) -> Result<Value>;
+    fn upload(&self, p: &Picture, cover: bool) -> Result<String>;
+    fn add(&self, request: &Value) -> Result<String>;
+    fn get(&self, id: &str) -> Result<Value>;
+}
+
+pub(crate) struct Wechat {
+    http: Client,
+    origin: String,
+    token: String,
+}
+
+fn receive(req: RequestBuilder, step: &str) -> Result<Value> {
+    let response = req
+        .send()
+        .map_err(|_| anyhow::anyhow!("{step}: network failure, check remote state"))?;
+    ensure!(
+        response.status().is_success(),
+        "{step}: HTTP {}",
+        response.status().as_u16()
+    );
+    let data: Value = response
+        .json()
+        .map_err(|_| anyhow::anyhow!("{step}: invalid JSON response"))?;
+    if let Some(code) = data.get("errcode").filter(|c| c.as_i64() != Some(0)) {
+        let code = code.as_i64().context("invalid error code")?;
+        let hint = match code {
+            40164 => "check the official API IP allowlist",
+            48001 => "account lacks API permission",
+            40013 | 40125 => "check account configuration",
+            40014 | 42001 => "token invalid or expired",
+            45009 => "API quota exceeded",
+            _ => "consult WeChat API error codes",
+        };
+        bail!("{step}: WeChat {code}, {hint}");
+    }
+    Ok(data)
+}
+
+fn field(data: &Value, key: &str) -> Result<String> {
+    Ok(data[key]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .context("incomplete API response")?
+        .to_owned())
+}
+
+#[cfg(target_os = "macos")]
+fn credential(account: &str, key: &str) -> Result<String> {
+    let output = std::process::Command::new("/usr/bin/security")
+        .args([
+            "find-generic-password",
+            "-a",
+            account,
+            "-s",
+            &format!("motepress.wechat.{key}"),
+            "-w",
+        ])
+        .output()?;
+    ensure!(
+        output.status.success(),
+        "missing or inaccessible Keychain entry motepress.wechat.{key}"
+    );
+    let value = std::str::from_utf8(&output.stdout)
+        .context("invalid credential encoding")?
+        .trim();
+    ensure!(!value.is_empty(), "empty credential");
+    Ok(value.into())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn credential(_: &str, _: &str) -> Result<String> {
+    bail!("live access requires macOS Keychain in v0.2")
+}
+
+impl Wechat {
+    pub fn connect(account: &str) -> Result<(Self, String)> {
+        motepress_core::check_id(account)?;
+        let appid = credential(account, "appid")?;
+        let secret = credential(account, "secret")?;
+        ensure!(
+            appid.starts_with("wx") && appid.len() == 18 && appid.is_ascii() && secret.len() >= 16,
+            "check AppID and secret in Keychain"
+        );
+        let origin = "https://api.weixin.qq.com/cgi-bin".to_string();
+        let http = Client::builder()
+            .https_only(true)
+            .redirect(redirect::Policy::none())
+            .retry(retry::never())
+            .timeout(Duration::from_secs(35))
+            .build()?;
+        Self::authenticate(http, origin, appid, secret)
+    }
+    fn authenticate(
+        http: Client,
+        origin: String,
+        appid: String,
+        secret: String,
+    ) -> Result<(Self, String)> {
+        let data = receive(
+            http.post(format!("{origin}/stable_token")).json(&json!({
+                "grant_type":"client_credential","appid":appid,"secret":secret,"force_refresh":false
+            })),
+            "stable_token",
+        )?;
+        Ok((
+            Self {
+                http,
+                origin,
+                token: field(&data, "access_token")?,
+            },
+            appid,
+        ))
+    }
+    fn post(&self, path: &str) -> RequestBuilder {
+        self.http
+            .post(format!("{}/{path}", self.origin))
+            .query(&[("access_token", &self.token)])
+    }
+}
+
+impl Api for Wechat {
+    fn list(&self, offset: u64) -> Result<Value> {
+        receive(
+            self.post("draft/batchget")
+                .json(&json!({"offset":offset,"count":20,"no_content":1})),
+            "draft/batchget",
+        )
+    }
+    fn upload(&self, p: &Picture, cover: bool) -> Result<String> {
+        let name = if p.mime == "image/jpeg" {
+            "asset.jpg"
+        } else {
+            "asset.png"
+        };
+        let part = multipart::Part::bytes(p.data.clone())
+            .file_name(name)
+            .mime_str(p.mime)?;
+        let form = multipart::Form::new().part("media", part);
+        let (req, key) = if cover {
+            (
+                self.post("material/add_material")
+                    .query(&[("type", "image")]),
+                "media_id",
+            )
+        } else {
+            (self.post("media/uploadimg"), "url")
+        };
+        let value = field(&receive(req.multipart(form), "image upload")?, key)?;
+        if !cover {
+            let parsed = reqwest::Url::parse(&value)?;
+            ensure!(
+                matches!(parsed.scheme(), "http" | "https")
+                    && parsed
+                        .host_str()
+                        .is_some_and(|s| s.ends_with(".qpic.cn") || s.ends_with(".qlogo.cn")),
+                "unexpected image origin"
+            );
+        }
+        Ok(value)
+    }
+    fn add(&self, request: &Value) -> Result<String> {
+        field(
+            &receive(self.post("draft/add").json(request), "draft/add")?,
+            "media_id",
+        )
+    }
+    fn get(&self, id: &str) -> Result<Value> {
+        receive(
+            self.post("draft/get").json(&json!({"media_id":id})),
+            "draft/get",
+        )
+    }
+}
+
+#[cfg(test)]
+mod wire {
+    use super::*;
+    use std::{
+        io::{BufRead, BufReader, Read, Write},
+        net::TcpListener,
+        thread,
+    };
+
+    #[test]
+    fn local_http_contract_and_redaction() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin = format!("http://{}/cgi-bin", listener.local_addr().unwrap());
+        let server = thread::spawn(move || {
+            let mut article = Value::Null;
+            for route in [
+                "stable_token",
+                "draft/batchget",
+                "media/uploadimg",
+                "material/add_material",
+                "draft/batchget",
+                "draft/add",
+                "draft/get",
+                "draft/batchget",
+            ] {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .unwrap();
+                let mut reader = BufReader::new(&stream);
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                assert!(line.starts_with(&format!("POST /cgi-bin/{route}")));
+                if route != "stable_token" {
+                    assert!(line.contains("access_token=test-token"));
+                }
+                if route == "material/add_material" {
+                    assert!(line.contains("type=image"));
+                }
+                let mut length = 0;
+                loop {
+                    let mut h = String::new();
+                    assert!(reader.read_line(&mut h).unwrap() > 0);
+                    if h == "\r\n" {
+                        break;
+                    }
+                    if let Some(n) = h.to_lowercase().strip_prefix("content-length: ") {
+                        length = n.trim().parse().unwrap();
+                    }
+                }
+                let mut body = vec![0; length];
+                reader.read_exact(&mut body).unwrap();
+                let payload = || serde_json::from_slice::<Value>(&body).unwrap();
+                let reply=match route {
+                    "stable_token"=>{
+                        assert_eq!(payload()["force_refresh"],false);
+                        json!({"access_token":"test-token","expires_in":7200})
+                    }
+                    "draft/batchget" if article.is_null()=>{
+                        assert_eq!(payload()["offset"],0);
+                        json!({"total_count":1,"item":[{"content":{"news_item":[{"title":"known"}]}}]})
+                    }
+                    "media/uploadimg"|"material/add_material"=>{
+                        assert!(String::from_utf8_lossy(&body).contains("name=\"media\""));
+                        if route=="media/uploadimg" {json!({"url":"https://mmbiz.qpic.cn/demo"})}else{json!({"media_id":"cover-id"})}
+                    }
+                    "draft/add"=>{
+                        article=payload()["articles"][0].clone();
+                        assert_eq!(article["author"],"示例作者");
+                        assert_eq!(article["thumb_media_id"],"cover-id");
+                        assert!(article["content"].as_str().unwrap().contains("https://mmbiz.qpic.cn/demo"));
+                        json!({"media_id":"draft-id"})
+                    }
+                    "draft/get"=>{assert_eq!(payload()["media_id"],"draft-id");json!({"news_item":[article]})}
+                    _=>json!({"errcode":40164,"errmsg":"not for logs test-token"})
+                }.to_string();
+                write!(stream,"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{}",reply.len(),reply).unwrap();
+            }
+        });
+        let client = Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(5))
+            .build()
+            .unwrap();
+        let (api, app) =
+            Wechat::authenticate(client, origin, "local".into(), "fixture".into()).unwrap();
+        let d = tempfile::tempdir().unwrap();
+        crate::execute(&api, &crate::tests::plan(), d.path(), &app, "known").unwrap();
+        let msg = api.list(0).unwrap_err().to_string();
+        assert!(
+            msg.contains("40164") && !msg.contains("test-token") && !msg.contains("not for logs")
+        );
+        server.join().unwrap();
+    }
+}

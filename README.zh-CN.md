@@ -6,7 +6,7 @@
 
 ![同一篇 Rust 教程的五种实际排版](docs/images/themes.png)
 
-**v0.1.0** 支持 Markdown 导入、校验、主题切换和单文件 HTML 预览。排版过程无需联网、登录或启动服务器。公众号草稿、自部署和多租户服务列入[后续计划](ROADMAP.md)。
+**v0.2.0** 新增[微信公众号草稿](docs/platforms/wechat.md)。运行 `cargo run --locked -- draft examples/wechat.md --theme paper-letter` 离线预览「纸上来信」。在 macOS 上显式指定 `--save`、账号和已有草稿标题后，才会上传素材、创建并回读草稿。没有发布或群发功能。
 
 ## 五分钟试用
 

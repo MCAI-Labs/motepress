@@ -9,6 +9,7 @@ pub struct Metadata {
     pub id: String,
     pub title: String,
     pub author: String,
+    pub brand: String,
     pub language: String,
     pub tags: Vec<String>,
     pub cover: Option<String>,

@@ -6,7 +6,7 @@
 
 ![Five MotePress themes rendering the same Rust lesson](docs/images/themes.png)
 
-**v0.1.0** runs locally. It imports Markdown, checks references and writes portable HTML. Rendering requires no account, network connection, JavaScript or running server. Platform drafts, hosted workspaces and publishing are on the [roadmap](ROADMAP.md).
+**v0.2.0** adds [WeChat drafts](docs/platforms/wechat.md). Preview offline with `cargo run --locked -- draft examples/wechat.md --theme paper-letter`. Only an explicit `--save` with an account and a known draft title enables uploads and draft creation on macOS. No publishing or mass messaging.
 
 ## Try a first article
 

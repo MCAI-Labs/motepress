@@ -1,11 +1,11 @@
 # Roadmap · 开发路线
 
-Each milestone has an acceptance test. The only implemented milestone is **v0.1.0**. Future stages depend on platform permissions and user needs.
+Each milestone has an acceptance test. The v0.2 adapter has offline contract tests. Live acceptance requires a configured account. Future stages depend on platform permissions and user needs.
 
 | 版本 | 目标 | 验收条件 |
 | --- | --- | --- |
 | 0.1.0 ✅ | Local CLI · 本地排版 | 同一稿件五种预览，源文件移走后仍能用快照重建，离线图片与异常测试通过 |
-| 0.2 | WeChat drafts · 公众号草稿 | 单账号安全凭据引用、授权核验、素材上传、回读与超时去重。使用测试账号验证，发布不在范围内 |
+| 0.2.0 | WeChat drafts · 公众号草稿 | 单账号安全凭据引用、授权核验、素材上传、回读与超时去重。使用测试账号验证，发布不在范围内 |
 | 0.3 | Identities · 多品牌多账号 | 同名稿件在两工作空间独立，越权访问、跨账号复用和撤销授权测试通过 |
 | 0.4 | Adapters · 多平台导出 | GitHub、Zola 先支持目录导出，再按资质接入其他社媒 |
 | 0.5 | AI assistance · 创作辅助 | 由作者选择模型，外发内容显式授权，原稿可恢复，生成内容有差异预览 |
