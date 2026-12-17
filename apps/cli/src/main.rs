@@ -17,34 +17,51 @@ struct Cli {
     action: Action,
 }
 
+#[derive(clap::Args)]
+struct DraftArgs {
+    input: String,
+    #[arg(long,default_value="wechat",value_parser=["wechat"])]
+    platform: String,
+    #[arg(long, default_value = "paper-letter")]
+    theme: String,
+    #[arg(long)]
+    author: Option<String>,
+    #[arg(long, default_value = "")]
+    digest: String,
+    #[arg(long, default_value = "")]
+    source: String,
+    /// Optional local JPEG or PNG byline portrait
+    #[arg(long)]
+    avatar: Option<PathBuf>,
+    /// Local Keychain alias for live operations
+    #[arg(long, requires = "remote")]
+    account: Option<String>,
+    /// Exact title of a different, known draft in the target account
+    #[arg(long, requires = "remote")]
+    expect_draft: Option<String>,
+    /// Check a receipted draft without creating or uploading anything
+    #[arg(long,group="remote",requires_all=["account","expect_draft"])]
+    review: bool,
+    /// Change only comment settings on the reviewed draft
+    #[arg(long,requires_all=["review","comments"])]
+    apply_comments: bool,
+    #[arg(long,value_parser=["all","fans","off"])]
+    comments: Option<String>,
+    /// Local checklist override, select manually in WeChat
+    #[arg(long)]
+    collection: Option<String>,
+    /// Local declaration reminder, never a platform attestation
+    #[arg(long,value_parser=["ai","human","unknown"],default_value="unknown")]
+    creation_source: String,
+    /// Upload media, save a single draft and verify by reading it back
+    #[arg(long,group="remote",requires_all=["account","expect_draft"])]
+    save: bool,
+}
+
 #[derive(Subcommand)]
 enum Action {
-    /// Prepare an inline WeChat draft. Only --save contacts WeChat.
-    Draft {
-        input: String,
-        #[arg(long,default_value="wechat",value_parser=["wechat"])]
-        platform: String,
-        #[arg(long, default_value = "paper-letter")]
-        theme: String,
-        #[arg(long)]
-        author: Option<String>,
-        #[arg(long, default_value = "")]
-        digest: String,
-        #[arg(long, default_value = "")]
-        source: String,
-        /// Optional local JPEG or PNG byline portrait
-        #[arg(long)]
-        avatar: Option<PathBuf>,
-        /// Local Keychain alias, required with --save
-        #[arg(long, requires = "save")]
-        account: Option<String>,
-        /// Exact title of a different, known draft in the target account
-        #[arg(long, requires = "save")]
-        expect_draft: Option<String>,
-        /// Upload media, save a single draft and verify by reading it back
-        #[arg(long,requires_all=["account","expect_draft"])]
-        save: bool,
-    },
+    /// Prepare an inline WeChat draft. Offline unless --save or --review is specified.
+    Draft(Box<DraftArgs>),
     /// List bundled themes
     Themes,
     /// Save a private snapshot of Markdown and local images
@@ -113,18 +130,24 @@ fn read(workspace: &Path, input: &str) -> Result<Article> {
 fn main() -> Result<()> {
     let Cli { workspace, action } = Cli::parse();
     match action {
-        Action::Draft {
-            input,
-            theme,
-            author,
-            digest,
-            source,
-            avatar,
-            account,
-            expect_draft,
-            save: live,
-            ..
-        } => {
+        Action::Draft(args) => {
+            let DraftArgs {
+                input,
+                theme,
+                author,
+                digest,
+                source,
+                avatar,
+                account,
+                expect_draft,
+                save: live,
+                review,
+                apply_comments,
+                comments,
+                collection,
+                creation_source,
+                ..
+            } = *args;
             let mut article = read(&workspace, &input)?;
             if let Some(author) = author {
                 article.meta.author = author;
@@ -139,7 +162,7 @@ fn main() -> Result<()> {
                     Ok(fs::read(path)?)
                 })
                 .transpose()?;
-            let plan = motepress_wechat::Plan::new(
+            let mut plan = motepress_wechat::Plan::new(
                 &article,
                 &theme,
                 &digest,
@@ -157,14 +180,77 @@ fn main() -> Result<()> {
                 plan.cover.data.len(),
                 plan.images.iter().map(|p| p.data.len()).collect::<Vec<_>>()
             );
-            if live {
-                motepress_wechat::save(
-                    &plan,
-                    &workspace,
-                    &account.context("missing account")?,
-                    &expect_draft.context("missing witness")?,
-                )?;
-                println!("WeChat draft verified by readback. No publication requested.");
+            use motepress_wechat::Comments;
+            let mode = comments.as_deref().map(|c| match c {
+                "all" => Comments::All,
+                "fans" => Comments::Fans,
+                _ => Comments::Off,
+            });
+            let series = collection
+                .as_deref()
+                .or_else(|| motepress_wechat::collection(&article.meta.id))
+                .unwrap_or("待选择");
+            ensure!(
+                !series.trim().is_empty() && !series.contains(char::is_control),
+                "invalid collection name"
+            );
+            let source_note = match creation_source.as_str() {
+                "ai" => "含 AI 生成内容，请按实际情况在后台声明",
+                "human" => "人工创作，请核实文字及配图来源",
+                _ => "待作者确认文字、封面及插图的创作方式",
+            };
+            let checklist = path.with_extension("checklist.md");
+            let report = |result: &str| {
+                format!(
+                    "# 发表前检查 · {} · {}\n\n{}\n\n- 留言目标 · {}\n- [ ] 合集 · {}（后台手动选择）\n- [ ] 创作来源 · {}\n- [ ] 原创声明 · 作者亲自核对贡献、引用和授权后决定，程序未声明\n- [ ] 核对署名、摘要、原文链接、封面裁切及手机正文预览\n- [ ] 核对赞赏及平台推荐设置。此清单不会触发发表或群发。\n",
+                    article.meta.id,
+                    plan.title,
+                    result,
+                    mode.map(Comments::label).unwrap_or("未指定"),
+                    series,
+                    source_note
+                )
+            };
+            save(
+                &checklist,
+                report(if live || review {
+                    "远端核验尚未完成"
+                } else {
+                    "离线预览，未查询微信"
+                })
+                .as_bytes(),
+                true,
+            )?;
+            if live || review {
+                let alias = account.context("missing account")?;
+                let witness = expect_draft.context("missing witness")?;
+                let status = if review {
+                    let actual = motepress_wechat::review(
+                        &plan,
+                        &workspace,
+                        &alias,
+                        &witness,
+                        if apply_comments { mode } else { None },
+                    )?;
+                    format!(
+                        "已回读原草稿，实际留言权限 · {}{}",
+                        actual.label(),
+                        if mode.is_some_and(|m| m != actual) {
+                            "（与目标不同）"
+                        } else {
+                            ""
+                        }
+                    )
+                } else {
+                    plan.comments = mode;
+                    motepress_wechat::save(&plan, &workspace, &alias, &witness)?;
+                    format!(
+                        "已回读草稿，留言 · {}",
+                        mode.map(Comments::label).unwrap_or("未指定，未核验")
+                    )
+                };
+                save(&checklist, report(&status).as_bytes(), true)?;
+                println!("{status}。未发布，未群发。");
             } else {
                 println!("Offline preview only. No uploads or API calls.");
             }

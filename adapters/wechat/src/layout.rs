@@ -73,6 +73,7 @@ pub struct Plan {
     pub source: String,
     pub cover: Picture,
     pub images: Vec<Picture>,
+    pub comments: Option<super::Comments>,
     html: String,
 }
 
@@ -216,6 +217,7 @@ impl Plan {
             escape(&m.id)
         );
         let plan = Self {
+            comments: None,
             title: m.title.clone(),
             author: m.author.clone(),
             digest: digest.into(),
@@ -235,9 +237,11 @@ impl Plan {
             body.chars().count() < 20_000 && body.len() < 1_000_000,
             "WeChat HTML too long"
         );
-        Ok(
-            json!({"articles":[{"article_type":"news","title":self.title,"author":self.author,"digest":self.digest,"content":body,"content_source_url":self.source,"thumb_media_id":thumb}]}),
-        )
+        let mut payload = json!({"articles":[{"article_type":"news","title":self.title,"author":self.author,"digest":self.digest,"content":body,"content_source_url":self.source,"thumb_media_id":thumb}]});
+        if let Some(mode) = self.comments {
+            mode.apply(&mut payload["articles"][0]);
+        }
+        Ok(payload)
     }
     fn fill(&self, urls: &[String]) -> String {
         let mut body = self.html.clone();

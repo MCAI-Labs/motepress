@@ -13,6 +13,7 @@ pub(crate) trait Api {
     fn upload(&self, p: &Picture, cover: bool) -> Result<String>;
     fn add(&self, request: &Value) -> Result<String>;
     fn get(&self, id: &str) -> Result<Value>;
+    fn update(&self, request: &Value) -> Result<()>;
 }
 
 pub(crate) struct Wechat {
@@ -36,6 +37,7 @@ fn receive(req: RequestBuilder, step: &str) -> Result<Value> {
     if let Some(code) = data.get("errcode").filter(|c| c.as_i64() != Some(0)) {
         let code = code.as_i64().context("invalid error code")?;
         let hint = match code {
+            88000 => "account lacks comment permission",
             40164 => "check the official API IP allowlist",
             48001 => "account lacks API permission",
             40013 | 40125 => "check account configuration",
@@ -175,6 +177,11 @@ impl Api for Wechat {
             &receive(self.post("draft/add").json(request), "draft/add")?,
             "media_id",
         )
+    }
+    fn update(&self, request: &Value) -> Result<()> {
+        let reply = receive(self.post("draft/update").json(request), "draft/update")?;
+        ensure!(reply["errcode"] == 0, "unconfirmed update");
+        Ok(())
     }
     fn get(&self, id: &str) -> Result<Value> {
         receive(

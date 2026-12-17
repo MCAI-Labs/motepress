@@ -1,9 +1,11 @@
 //! Draft-only WeChat adapter. Network activity is explicit.
 mod api;
 mod layout;
+mod review;
 use anyhow::{Context, Result, bail, ensure};
 use api::{Api, Wechat};
 pub use layout::{Picture, Plan};
+pub use review::{Comments, collection, review};
 use scraper::{Html, Selector};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -110,7 +112,9 @@ fn summarize(html: &str) -> (String, Vec<String>) {
 }
 
 fn verify(api: &impl Api, id: &str, payload: &Value) -> Result<()> {
-    let remote = api.get(id)?;
+    check(&api.get(id)?, payload)
+}
+fn check(remote: &Value, payload: &Value) -> Result<()> {
     let items = remote["news_item"].as_array().context("missing readback")?;
     ensure!(items.len() == 1, "expected single article draft");
     let actual = &items[0];
@@ -126,6 +130,12 @@ fn verify(api: &impl Api, id: &str, payload: &Value) -> Result<()> {
             ensure!(actual[key] == want[key], "draft present, {key} differs");
         }
     }
+    if want.get("need_open_comment").is_some() {
+        ensure!(
+            Comments::read(actual)? == Comments::read(want)?,
+            "comment mode differs"
+        );
+    }
     let html = actual["content"].as_str().context("missing article body")?;
     ensure!(
         summarize(html) == summarize(want["content"].as_str().unwrap()),
@@ -140,26 +150,7 @@ pub fn save(plan: &Plan, workspace: &Path, account: &str, expected: &str) -> Res
 }
 
 fn execute(api: &impl Api, plan: &Plan, workspace: &Path, app: &str, expected: &str) -> Result<()> {
-    let folder = workspace
-        .join("wechat")
-        .join(format!("{:x}", Sha256::digest(app)));
-    fs::create_dir_all(&folder)?;
-    let lock = File::create(folder.join("draft.lock"))?;
-    lock.try_lock()
-        .context("another draft operation is in progress")?;
-    let mut hash = Sha256::new();
-    let mut fingerprints = Vec::new();
-    for p in &plan.images {
-        fingerprints.push(format!("{:x}", Sha256::digest(&p.data)));
-    }
-    hash.update(Sha256::digest(&plan.cover.data));
-    hash.update(serde_json::to_vec(&plan.payload("cover", &fingerprints)?)?);
-    let path = folder.join(format!("{:x}.json", hash.finalize()));
-    let mut progress: Progress = if path.try_exists()? {
-        serde_json::from_slice(&fs::read(&path)?)?
-    } else {
-        Progress::default()
-    };
+    let (_lock, path, mut progress) = receipt(plan, workspace, app)?;
     let found = inspect(api, expected, &plan.title)?;
     if let Some(id) = &progress.id {
         let payload = plan.payload(
@@ -209,3 +200,36 @@ fn execute(api: &impl Api, plan: &Plan, workspace: &Path, app: &str, expected: &
 
 #[cfg(test)]
 mod tests;
+
+fn receipt(
+    plan: &Plan,
+    workspace: &Path,
+    app: &str,
+) -> Result<(File, std::path::PathBuf, Progress)> {
+    let folder = workspace
+        .join("wechat")
+        .join(format!("{:x}", Sha256::digest(app)));
+    fs::create_dir_all(&folder)?;
+    let lock = File::create(folder.join("draft.lock"))?;
+    lock.try_lock()
+        .context("another draft operation is in progress")?;
+    let mut hash = Sha256::new();
+    let mut fingerprints = Vec::new();
+    for p in &plan.images {
+        fingerprints.push(format!("{:x}", Sha256::digest(&p.data)));
+    }
+    hash.update(Sha256::digest(&plan.cover.data));
+    // Comment preferences are mutable, never part of the v0.2 receipt identity.
+    let mut identity = plan.payload("cover", &fingerprints)?;
+    let fields = identity["articles"][0].as_object_mut().unwrap();
+    fields.remove("need_open_comment");
+    fields.remove("only_fans_can_comment");
+    hash.update(serde_json::to_vec(&identity)?);
+    let path = folder.join(format!("{:x}.json", hash.finalize()));
+    let progress: Progress = if path.try_exists()? {
+        serde_json::from_slice(&fs::read(&path)?)?
+    } else {
+        Progress::default()
+    };
+    Ok((lock, path, progress))
+}

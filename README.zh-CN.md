@@ -6,7 +6,7 @@
 
 ![同一篇 Rust 教程的五种实际排版](docs/images/themes.png)
 
-**v0.2.0** 新增[微信公众号草稿](docs/platforms/wechat.md)。运行 `cargo run --locked -- draft examples/wechat.md --theme paper-letter` 离线预览「纸上来信」。在 macOS 上显式指定 `--save`、账号和已有草稿标题后，才会上传素材、创建并回读草稿。没有发布或群发功能。
+**v0.2.1** 新增[公众号草稿检查](docs/platforms/wechat.md)。运行 `cargo run --locked -- draft examples/wechat.md --creation-source ai --comments all` 离线生成「纸上来信」预览和发表前清单。`--save` 用于新稿，`--review` 凭回执只读核验，另加 `--apply-comments` 才会修改原稿留言权限。不发布、不群发。
 
 ## 五分钟试用
 

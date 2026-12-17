@@ -132,3 +132,69 @@ fn symlink_outside_article_is_rejected() {
     fs::write(d.join("sub/x.md"), "# X\n\n![](f.gif)").unwrap();
     assert!(run(d, &["validate", "sub/x.md"], false).contains("outside"));
 }
+
+#[test]
+fn offline_editorial_checklist_and_remote_guards() {
+    let temp = tempfile::tempdir().unwrap();
+    let d = temp.path();
+    fs::write(
+        d.join("demo.md"),
+        include_str!("../../../examples/wechat.md").replace("WX-DEMO", "AI-123"),
+    )
+    .unwrap();
+    fs::write(
+        d.join("diamond.png"),
+        include_bytes!("../../../examples/diamond.png"),
+    )
+    .unwrap();
+    run(
+        d,
+        &[
+            "draft",
+            "demo.md",
+            "--creation-source",
+            "ai",
+            "--comments",
+            "fans",
+        ],
+        true,
+    );
+    let path = d.join(".motepress/previews/AI-123-paper-letter-wechat.checklist.md");
+    let text = fs::read_to_string(&path).unwrap();
+    for expected in [
+        "离线预览",
+        "含 AI 生成内容",
+        "原创声明",
+        "AI 编程实战",
+        "仅关注者",
+        "后台手动选择",
+    ] {
+        assert!(text.contains(expected));
+    }
+    run(
+        d,
+        &[
+            "draft",
+            "demo.md",
+            "--collection",
+            "自定义",
+            "--creation-source",
+            "human",
+        ],
+        true,
+    );
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(text.contains("自定义") && text.contains("人工创作"));
+    for flags in [
+        vec!["--apply-comments", "--comments", "all"],
+        vec!["--review"],
+        vec!["--save", "--review"],
+        vec!["--comments", "bad"],
+        vec!["--creation-source", "bad"],
+    ] {
+        let mut args = vec!["draft", "demo.md"];
+        args.extend(flags);
+        run(d, &args, false);
+    }
+    assert!(!d.join(".motepress/wechat").exists());
+}

@@ -29,3 +29,24 @@ cargo run --locked -- draft article.md --theme paper-letter \
 The client gets a [stable token](https://developers.weixin.qq.com/doc/subscription/api/base/api_getstableaccesstoken.html) in memory, checks the draft list, uploads body images and cover, then [creates](https://developers.weixin.qq.com/doc/subscription/api/draftbox/draftmanage/api_draft_add.html) and [reads back](https://developers.weixin.qq.com/doc/subscription/api/draftbox/draftmanage/api_getdraft.html) one article. There is no publish or broadcast operation.
 
 同名草稿会阻止新建。请保管好本地工作空间，避免多台设备同时写入。上传回执和草稿 ID 保存在工作空间的 wechat 目录，未加密。创建请求超时后，保留回执并用相同参数重跑，程序只核对唯一同名草稿，不能确定结果就停止。上传中断可能留下素材。回读核对标题、作者、封面 ID、填写的摘要与原文地址、去空白的正文和图片顺序，无法确认微信是否保留全部样式。回读失败时先检查后台，勿直接删除回执重建。
+
+## v0.2.1 · Editorial checklist and existing drafts
+
+```sh
+cargo run --locked -- draft examples/wechat.md --creation-source ai --comments all --collection '示例合集'
+```
+
+Each run regenerates the preview and adjacent `*.checklist.md`. Copy it before ticking items by hand. Collection and creation source are local editorial preferences only. Select them in WeChat and have the author decide whether to claim originality. The CLI never makes declarations on your behalf.
+
+- 编号采用前缀、短横线和数字。AI、RS、ER、OS 分别匹配「AI 编程实战」「Rust 从零到实战」「嵌入式 Rust」「开源项目手记」。其他编号提示待选择，`--collection` 可覆盖建议。
+- `--creation-source ai|human|unknown` 控制清单中的创作来源提示，默认待确认。微信[新增](https://developers.weixin.qq.com/doc/subscription/api/draftbox/draftmanage/api_draft_add.html)和[更新](https://developers.weixin.qq.com/doc/subscription/api/draftbox/draftmanage/api_draft_update.html)文档未列出合集、创作来源或原创声明的写入字段。请在后台核对。
+- `--comments all|fans|off` 分别允许所有人、仅关注者留言或关闭留言。新建时配合 `--save`，未指定则不传。微信返回 88000 表示账号没有留言权限。
+
+To inspect a single existing article, reuse the original workspace, manuscript, assets, theme, author, digest and source URL. Keep the v0.2 receipt. The other known title is still required. For a draft created with the minimal example above:
+
+```sh
+cargo run --locked -- draft article.md --theme paper-letter --review \
+  --account demo --expect-draft '另一篇已知草稿的准确标题' --comments all
+```
+
+只读核验会报告当前权限与目标的差异。需要实际修改时，在上述命令末尾加 `--apply-comments`。不会补建草稿、上传图片或自动重发。相同权限直接返回。更新接口需要重交文章，程序使用远端正文和封面，在原回执目录保存私有的 `before-comments-*.json`，写前再次检查文章，写后回读。请关闭其他编辑窗口以免并发覆盖，微信没有提供本流程可用的条件写入机制。若超时，移除 `--apply-comments` 先只读检查。备份含正文和临时链接，请勿公开。如需恢复，请对照备份在微信后台手动核对并恢复。

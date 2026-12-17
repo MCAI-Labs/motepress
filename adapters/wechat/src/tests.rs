@@ -25,6 +25,9 @@ pub(super) fn plan() -> Plan {
 struct Mock {
     uploads: Cell<u32>,
     saves: Cell<u32>,
+    updates: Cell<u32>,
+    reads: Cell<u32>,
+    edit: Cell<bool>,
     remote: RefCell<Value>,
     fail_cover: Cell<bool>,
     lost_response: Cell<bool>,
@@ -62,9 +65,24 @@ impl Api for Mock {
         }
         Ok("draft".into())
     }
+    fn update(&self, request: &Value) -> Result<()> {
+        assert_eq!(request["media_id"], "draft");
+        assert_eq!(request["index"], 0);
+        self.updates.set(self.updates.get() + 1);
+        self.remote.borrow_mut()["news_item"][0] = request["articles"].clone();
+        if self.lost_response.get() {
+            bail!("timeout")
+        }
+        Ok(())
+    }
     fn get(&self, id: &str) -> Result<Value> {
         assert_eq!(id, "draft");
+        self.reads.set(self.reads.get() + 1);
         let mut r = self.remote.borrow().clone();
+        r["news_item"][0]["url"] = json!(format!("https://example.org/{}", self.reads.get()));
+        if self.edit.get() && self.reads.get() > 1 {
+            r["news_item"][0]["digest"] = json!("changed");
+        }
         if self.wrong_author.get() {
             r["news_item"][0]["author"] = json!("other");
         }
@@ -151,5 +169,78 @@ fn wechat_resizes_images_but_preserves_identity_and_order() {
     assert_ne!(
         image_key("https://example.org/a/0?from=appmsg"),
         image_key("https://example.org/a/640?from=appmsg")
+    );
+}
+
+#[test]
+fn series_match_only_known_numbered_lessons() {
+    for (prefix, series) in [
+        ("AI", "AI 编程实战"),
+        ("RS", "Rust 从零到实战"),
+        ("ER", "嵌入式 Rust"),
+        ("OS", "开源项目手记"),
+    ] {
+        assert_eq!(collection(&format!("{prefix}-123")), Some(series));
+    }
+    for id in ["AI-", "RS-DEMO", "NEW-001", "ER-1x"] {
+        assert_eq!(collection(id), None)
+    }
+}
+#[test]
+fn review_preserves_remote_markup_and_does_not_repost() {
+    let mut p = plan();
+    let d = tempfile::tempdir().unwrap();
+    let m = Mock::default();
+    assert!(review::existing(&m, &p, d.path(), "app", "已知草稿", Some(Comments::All)).is_err());
+    assert_eq!((m.saves.get(), m.uploads.get()), (0, 0));
+    execute(&m, &p, d.path(), "app", "已知草稿").unwrap();
+    p.comments = None;
+    let html = {
+        let mut remote = m.remote.borrow_mut();
+        let article = &mut remote["news_item"][0];
+        Comments::Off.apply(article);
+        article["cover_info"] = json!({"crop_percent_list":[]});
+        article["content"] = json!(format!(
+            "<section>{}</section>",
+            article["content"].as_str().unwrap()
+        ));
+        article["content"].clone()
+    };
+    let run = |change| review::existing(&m, &p, d.path(), "app", "已知草稿", change);
+    assert_eq!(run(None).unwrap(), Comments::Off);
+    assert_eq!(m.updates.get(), 0);
+    m.reads.set(0);
+    m.edit.set(true);
+    assert!(run(Some(Comments::All)).is_err());
+    assert_eq!(m.updates.get(), 0);
+    m.edit.set(false);
+    m.lost_response.set(true);
+    assert!(run(Some(Comments::All)).is_err());
+    m.lost_response.set(false);
+    assert_eq!(run(Some(Comments::All)).unwrap(), Comments::All);
+    assert_eq!(m.updates.get(), 1);
+    assert_eq!(run(Some(Comments::Fans)).unwrap(), Comments::Fans);
+    assert_eq!(run(Some(Comments::Off)).unwrap(), Comments::Off);
+    assert_eq!(m.remote.borrow()["news_item"][0]["content"], html);
+    assert_eq!((m.saves.get(), m.uploads.get(), m.updates.get()), (1, 2, 3));
+}
+#[test]
+fn new_draft_comment_flags_are_verified_and_do_not_fork_receipts() {
+    let mut p = plan();
+    let d = tempfile::tempdir().unwrap();
+    let m = Mock::default();
+    p.comments = Some(Comments::Fans);
+    execute(&m, &p, d.path(), "app", "已知草稿").unwrap();
+    assert_eq!(
+        m.remote.borrow()["news_item"][0]["only_fans_can_comment"],
+        1
+    );
+    p.comments = Some(Comments::Off);
+    assert!(execute(&m, &p, d.path(), "app", "已知草稿").is_err());
+    assert_eq!(m.saves.get(), 1);
+    p.comments = None;
+    assert_eq!(
+        review::existing(&m, &p, d.path(), "app", "已知草稿", None).unwrap(),
+        Comments::Fans
     );
 }

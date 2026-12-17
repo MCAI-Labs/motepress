@@ -6,7 +6,7 @@
 
 ![Five MotePress themes rendering the same Rust lesson](docs/images/themes.png)
 
-**v0.2.0** adds [WeChat drafts](docs/platforms/wechat.md). Preview offline with `cargo run --locked -- draft examples/wechat.md --theme paper-letter`. Only an explicit `--save` with an account and a known draft title enables uploads and draft creation on macOS. No publishing or mass messaging.
+**v0.2.1** adds [WeChat draft review](docs/platforms/wechat.md). Try `cargo run --locked -- draft examples/wechat.md --creation-source ai --comments all` offline. Each preview includes a separate editorial checklist. Use `--save` for new drafts or `--review` for a receipt-backed read. Only `--review --apply-comments` changes an existing draft. No publishing or mass messaging.
 
 ## Try a first article
 
