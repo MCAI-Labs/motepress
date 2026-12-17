@@ -1,0 +1,8 @@
+name = "青瓷留白"
+label = "STUDY JOURNAL"
+ink = "#163b3b"
+paper = "#ffffff"
+accent = "#09786f"
+wash = "#e7f5f1"
+code = "#124342"
+style = "header{border-top:2px solid var(--accent)}h2:before{display:block;font:italic 30px Georgia;content:counter(chapter,decimal-leading-zero) \"　—\";margin-bottom:8px}blockquote{border-radius:18px}article{line-height:2}pre{background:var(--wash);color:var(--ink)}"

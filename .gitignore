@@ -1,0 +1,5 @@
+/target/
+.motepress/
+.env
+.env.*
+.DS_Store

@@ -1,0 +1,8 @@
+name = "终端夜读"
+label = "~/dev/notes"
+ink = "#e7f1ff"
+paper = "#0c1827"
+accent = "#65e7ae"
+wash = "#162639"
+code = "#060e18"
+style = "body{background:#07111e}header{border-bottom:1px dashed #567}h2{border-top:1px dashed #567;padding-top:18px}h2:before{display:block;content:\"// SECTION \" counter(chapter,decimal-leading-zero);margin-bottom:8px}blockquote{border:1px solid #37516a;border-radius:7px}blockquote:before{content:\"> NOTE\";color:var(--accent);font:13px monospace}pre{border:1px solid #365069}"

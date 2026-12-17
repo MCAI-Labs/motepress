@@ -1,0 +1,8 @@
+name = "蓝橙实验室"
+label = "LAB NOTES"
+ink = "#102b4c"
+paper = "#ffffff"
+accent = "#b7470d"
+wash = "#eff5fc"
+code = "#102b4c"
+style = "header{border-top:6px solid #ec7525}h2{border-bottom:2px solid var(--ink);padding-bottom:10px}h2:before{background:var(--ink);color:#ffae69;padding:5px 8px}blockquote{border-left:4px solid #ec7525}"

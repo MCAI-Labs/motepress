@@ -1,0 +1,8 @@
+name = "漫画分镜"
+label = "DEV COMICS"
+ink = "#17191f"
+paper = "#fffef9"
+accent = "#843708"
+wash = "#fff3c8"
+code = "#17191f"
+style = "header,h2{padding:14px;background:#ffc945;border:2px solid var(--ink);box-shadow:4px 4px 0 var(--ink)}h2:before{content:\"#\" counter(chapter,decimal-leading-zero);font-style:italic}blockquote{border:2px solid var(--ink);border-radius:18px 18px 18px 2px;box-shadow:3px 3px 0 var(--ink)}strong{background:#ffe48a}img{border:2px solid var(--ink)}"

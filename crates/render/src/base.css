@@ -1,0 +1,20 @@
+*{box-sizing:border-box}
+body{background:#e8edf2;margin:0;color:var(--ink);font:17px/1.85 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+article{counter-reset:chapter;background:var(--paper);max-width:720px;margin:0 auto;min-height:100vh;padding:clamp(18px,5vw,48px);overflow-wrap:anywhere}
+header{padding:20px 0;margin-bottom:30px}
+small,header div,h2:before{color:var(--accent);font:600 13px/1.65 ui-monospace,monospace;letter-spacing:.05em}
+h1,h2,h3{line-height:1.48;text-wrap:pretty}
+h1{font-size:clamp(25px,5vw,34px);margin:14px 0}
+h2{counter-increment:chapter;font-size:21px;margin:38px 0 18px}
+h2:before{content:counter(chapter,decimal-leading-zero);margin-right:10px}
+p{margin:0 0 1.2em}
+a,strong{color:var(--accent)}
+img{display:block;max-width:100%;height:auto;margin:22px auto}
+blockquote,pre{padding:16px 18px;margin:22px 0;background:var(--wash)}
+blockquote p:last-child{margin:0}
+pre{font:15px/1.7 ui-monospace,monospace;border-radius:8px;background:var(--code);color:white;overflow:auto}
+:not(pre)>code{color:var(--accent);background:var(--wash);padding:2px 4px;border-radius:3px;font-size:.9em}
+table{display:block;overflow:auto;border-collapse:collapse;font-size:15px}
+td,th{border:1px solid var(--accent);padding:6px 10px}
+th{background:var(--wash)}
+footer{margin-top:36px;padding-top:16px;border-top:1px solid var(--accent)}

@@ -1,0 +1,54 @@
+# MotePress
+
+[English](README.md) · [架构设计](docs/architecture/README.md) · [开发路线](ROADMAP.md) · [沐宸AI 技术网站](https://www.mcai-labs.com/)
+
+**一份 Markdown，五种离线读法。** MotePress 是沐宸AI 用 Rust 开发的本地排版工具。把文章和图片保存在自己的目录里，切换主题就能用同一篇原稿对照不同的排版效果。
+
+![同一篇 Rust 教程的五种实际排版](docs/images/themes.png)
+
+**v0.1.0** 支持 Markdown 导入、校验、主题切换和单文件 HTML 预览。排版过程无需联网、登录或启动服务器。公众号草稿、自部署和多租户服务列入[后续计划](ROADMAP.md)。
+
+## 五分钟试用
+
+准备 Git 和当前稳定版 Rust 工具链。首次构建需要下载依赖。
+
+```sh
+git clone https://github.com/MCAI-Labs/motepress.git
+cd motepress
+cargo build --locked
+cargo run --locked -- themes
+cargo run --locked -- validate examples/first-frame.md
+cargo run --locked -- import examples/first-frame.md
+cargo run --locked -- preview RS-DEMO --theme paper-letter
+```
+
+在浏览器打开 `.motepress/previews/RS-DEMO-paper-letter.html`，就能阅读「纸上来信」版[示例教程](examples/first-frame.md)。只想临时看看排版时，也能直接转换源文件。
+
+```sh
+cargo run --locked -- preview examples/first-frame.md --theme terminal-night -o demo.html
+```
+
+执行 `cargo install --locked --path apps/cli` 可在本机安装命令行工具。运行 `motepress --help` 查看全部参数。
+
+| 主题 | 参数 | 适用内容 |
+| --- | --- | --- |
+| 蓝橙实验室 | `blue-lab`，默认 | 技术实战、品牌主刊 |
+| 纸上来信 | `paper-letter` | 暖色纸张、宋体长文、研发故事 |
+| 终端夜读 | `terminal-night` | 源码讲解、调试记录 |
+| 青瓷留白 | `jade-minimal` | 入门课程、知识拆解 |
+| 漫画分镜 | `comic-story` | 趣味科普、互动问答 |
+
+## 自己写一篇
+
+文章顶部可以添加 YAML，字段包括 `id`、`title`、`author`、`language`、`tags`、`cover`。省略时从首行一级标题读取文章标题，文件名去掉扩展名作为编号。编号允许 1 到 80 个字母、汉字、数字、连字符或下划线。也可以用 `import 稿件.md --id AI-001 --author 皮哥` 指定编号和作者。
+
+- 支持表格、任务列表、引用、围栏代码块等。链接使用完整的 HTTP(S) 地址、邮件地址或页内锚点。正文不接受裸 HTML。
+- 图片放在原稿所在目录或子目录，每张不超过 10 MiB，支持 JPEG、PNG、GIF 和 WebP。导入检查文件头，图片显示效果请打开预览核对。封面和正文图片全部内嵌，远程图片会被拒绝。分享前确认所有素材都可以外发。
+- `validate` 只校验。`import` 创建 `.motepress/articles/<编号>.json`。修改原稿后，重新导入时加 `--replace` 才会更新已有快照。按编号预览读取快照，传入以 `.md` 或 `.markdown` 结尾的路径则直接读取源文件。
+- 默认输出的预览可重复生成。使用 `-o 文件名.html` 时目标文件必须不存在。可用 `--workspace ./private-notes` 切换本地目录，自定义目录请自行加入忽略规则。仅打开可信的本地稿件与快照。
+
+## 参与开发
+
+[工作区与架构](docs/architecture/README.md) · [渠道能力](docs/platforms/README.md) · [贡献说明](CONTRIBUTING.md)
+
+代码、主题定义和示例代码按 [Apache-2.0](LICENSE) 授权。原创文档与教程文字按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 授权，转载或修改请遵守[署名说明](NOTICE.md)。

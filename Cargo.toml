@@ -1,0 +1,26 @@
+[workspace]
+members = ["apps/cli", "crates/*"]
+resolver = "3"
+default-members = ["apps/cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/MCAI-Labs/motepress"
+publish = false
+
+[workspace.dependencies]
+anyhow = "1"
+base64 = "0.22"
+clap = { version = "4", features = ["derive"] }
+comrak = { version = "0.39", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml_ng = "0.10"
+tempfile = "3"
+toml = "0.8"
+motepress-core = { path = "crates/core" }
+motepress-content = { path = "crates/content" }
+motepress-theme = { path = "crates/theme" }
+motepress-render = { path = "crates/render" }

@@ -1,0 +1,8 @@
+name = "纸上来信"
+label = "FIELD LETTERS"
+ink = "#513a2b"
+paper = "#fffaf1"
+accent = "#a04b32"
+wash = "#f2e7d6"
+code = "#503831"
+style = "article{font-family:\"Songti SC\",STSong,SimSun,Georgia,serif;line-height:2}header,h2,blockquote{text-align:center}header{border-top:1px solid #b89977}h2:before{display:block;content:\"—　\" counter(chapter,trad-chinese-informal) \"　—\";margin:0 0 10px}blockquote{border-block:1px solid #caa581}blockquote:before{content:\"❝\";font-size:24px;color:var(--accent)}pre{background:var(--wash);color:var(--ink);border-radius:0}"

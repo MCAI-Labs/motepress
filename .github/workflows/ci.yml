@@ -1,0 +1,25 @@
+name: Rust CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check workspace
+        run: |
+          rustup component add rustfmt clippy
+          cargo fmt --all --check
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+          cargo test --locked --workspace
+      - name: Follow the README
+        run: |
+          cargo build --locked
+          target/debug/motepress validate examples/first-frame.md
+          target/debug/motepress import examples/first-frame.md
+          target/debug/motepress preview RS-DEMO --theme paper-letter
+          grep -q '一帧画面有多大' .motepress/previews/RS-DEMO-paper-letter.html

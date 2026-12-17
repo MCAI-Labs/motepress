@@ -1,0 +1,54 @@
+# MotePress
+
+[简体中文](README.zh-CN.md) · [Architecture](docs/architecture/README.md) · [Roadmap](ROADMAP.md) · [MCAI Labs](https://www.mcai-labs.com/)
+
+**One Markdown file, five offline editions.** MotePress is a local-first Rust toolkit for writers who want to keep their source, images and styling separate. Use the same article for a technical deep dive, a personal letter or a visual explainer.
+
+![Five MotePress themes rendering the same Rust lesson](docs/images/themes.png)
+
+**v0.1.0** runs locally. It imports Markdown, checks references and writes portable HTML. Rendering requires no account, network connection, JavaScript or running server. Platform drafts, hosted workspaces and publishing are on the [roadmap](ROADMAP.md).
+
+## Try a first article
+
+Use a current Rust stable toolchain with Cargo and Git. The first build downloads dependencies.
+
+```sh
+git clone https://github.com/MCAI-Labs/motepress.git
+cd motepress
+cargo build --locked
+cargo run --locked -- themes
+cargo run --locked -- validate examples/first-frame.md
+cargo run --locked -- import examples/first-frame.md
+cargo run --locked -- preview RS-DEMO --theme paper-letter
+```
+
+Open `.motepress/previews/RS-DEMO-paper-letter.html` in a browser. Try the same [example](examples/first-frame.md) with a different theme. For a single conversion, skip import entirely.
+
+```sh
+cargo run --locked -- preview examples/first-frame.md --theme terminal-night -o demo.html
+```
+
+Install the executable locally with `cargo install --locked --path apps/cli`. Run `motepress --help` for options.
+
+| Theme ID | Designed for |
+| --- | --- |
+| `blue-lab` (default) | Project notes with navy headings and orange accents |
+| `paper-letter` | Long reads with warm paper and serif text |
+| `terminal-night` | Code walkthroughs with a dark palette |
+| `jade-minimal` | Tutorials with generous spacing |
+| `comic-story` | Short explainers with bold panels |
+
+## Write and revisit
+
+An optional YAML header accepts `id`, `title`, `author`, `language`, `tags` and `cover`. Otherwise, a leading H1 supplies the title and the filename stem supplies the ID. IDs allow 1–80 letters, numbers, hyphens and underscores. Use `import file.md --id AI-001 --author "Author"` to override the ID and byline.
+
+- Markdown supports tables, task lists, quotes, links and fenced code. Use absolute HTTP(S) links, email links or fragments. Raw HTML is rejected.
+- Keep JPEG, PNG, GIF or WebP files under the article directory, up to 10 MiB each. The loader checks file signatures, not full image integrity. Local images, including a cover, are embedded. Remote images are rejected. Share the HTML only if you can share all embedded media.
+- `validate` checks without writing. `import` creates `.motepress/articles/<id>.json`. After editing the source, reimport with `--replace` to refresh that snapshot. An ID reads the snapshot, a path ending in `.md` or `.markdown` reads the current file.
+- Generated previews are replaceable. A custom `-o file.html` must be new. Use `--workspace ./private-notes` to change the local folder. Keep it out of Git. Treat source folders and snapshots as trusted local files.
+
+## Build on MotePress
+
+[Workspace map and design](docs/architecture/README.md) · [Channel boundaries](docs/platforms/README.md) · [Contributing](CONTRIBUTING.md)
+
+Code, theme definitions and code examples are licensed under [Apache-2.0](LICENSE). Original documentation and tutorial prose are [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See [attribution](NOTICE.md).
