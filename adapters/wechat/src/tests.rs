@@ -126,3 +126,30 @@ fn inline_layout_and_limits() {
     assert!(!html.contains("data:image") && !html.contains("mp-image-slot"));
     assert!(p.payload("cover", &[]).is_err());
 }
+
+#[test]
+fn wechat_resizes_images_but_preserves_identity_and_order() {
+    let original = summarize(
+        r#"<img src="http://mmbiz.qpic.cn/a/0?from=appmsg"><img src="https://mmbiz.qpic.cn/b/0?from=appmsg">"#,
+    );
+    let remote = r#"<img data-src="https://mmbiz.qpic.cn/a/640?from=appmsg"><img data-src="https://mmbiz.qpic.cn/b/640?from=appmsg">"#;
+    assert_eq!(original, summarize(remote));
+    assert_ne!(original, summarize(&remote.replace("/a/", "/c/")));
+    assert_ne!(
+        original,
+        summarize(
+            &remote
+                .replace("/a/", "/c/")
+                .replace("/b/", "/a/")
+                .replace("/c/", "/b/")
+        )
+    );
+    assert_ne!(
+        original,
+        summarize(&remote.replace("from=appmsg", "from=other"))
+    );
+    assert_ne!(
+        image_key("https://example.org/a/0?from=appmsg"),
+        image_key("https://example.org/a/640?from=appmsg")
+    );
+}

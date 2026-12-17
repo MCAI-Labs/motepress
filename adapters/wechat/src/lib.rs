@@ -70,6 +70,24 @@ fn inspect(api: &impl Api, expected: &str, title: &str) -> Result<Vec<String>> {
     Ok(matches)
 }
 
+// WeChat rewrites uploaded originals to the 640px variant on draft/get.
+// Preserve the asset path, query and order, including on non-WeChat hosts.
+fn image_key(src: &str) -> String {
+    let src = src
+        .strip_prefix("https:")
+        .or_else(|| src.strip_prefix("http:"))
+        .unwrap_or(src);
+    if let Some(path) = src
+        .strip_prefix("//mmbiz.qpic.cn/")
+        .and_then(|s| s.strip_suffix("/640?from=appmsg"))
+        && !path.is_empty()
+        && !path.contains(['?', '#'])
+    {
+        return format!("//mmbiz.qpic.cn/{path}/0?from=appmsg");
+    }
+    src.to_owned()
+}
+
 fn summarize(html: &str) -> (String, Vec<String>) {
     let doc = Html::parse_fragment(html);
     let text = doc
@@ -80,13 +98,12 @@ fn summarize(html: &str) -> (String, Vec<String>) {
     let urls = doc
         .select(&Selector::parse("img").unwrap())
         .map(|img| {
-            img.value()
-                .attr("data-src")
-                .or_else(|| img.value().attr("src"))
-                .unwrap_or("")
-                .trim_start_matches("https:")
-                .trim_start_matches("http:")
-                .to_owned()
+            image_key(
+                img.value()
+                    .attr("data-src")
+                    .or_else(|| img.value().attr("src"))
+                    .unwrap_or(""),
+            )
         })
         .collect();
     (text, urls)
