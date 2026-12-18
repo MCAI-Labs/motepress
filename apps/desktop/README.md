@@ -4,6 +4,8 @@ Rust + Slint 桌面原型。使用系统窗口和软件渲染，不启动 HTTP �
 
 ## 试用
 
+在 Ubuntu 上请先安装 `libfontconfig1-dev libxkbcommon-dev libwayland-dev libx11-dev fonts-noto-cjk`，无显示器测试还需要 `xvfb xauth`。
+
 在仓库根目录运行以下命令。示例排期只写入新建的临时工作区。
 
 ```sh
