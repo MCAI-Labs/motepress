@@ -64,3 +64,7 @@ An optional YAML header accepts `id`, `title`, `author`, `language`, `tags` and 
 [Workspace map and design](docs/architecture/README.md) · [Channel boundaries](docs/platforms/README.md) · [Contributing](CONTRIBUTING.md)
 
 Code, theme definitions and code examples are licensed under [Apache-2.0](LICENSE). Original documentation and tutorial prose are [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See [attribution](NOTICE.md).
+
+### Paper Letter tutorial footer
+
+When the source page provides the tutorial, code and lab, place `[[tutorial]]` in its own final paragraph before the optional `[[signature]]`. Set the HTTPS article URL with `--source` or the batch item’s `source`. Remove duplicate manual links. Other external links keep their copyable fallback. [Synthetic WeChat preview](docs/previews/tutorial.html)

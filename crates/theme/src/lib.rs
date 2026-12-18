@@ -7,6 +7,8 @@ use serde::Deserialize;
 pub struct Theme {
     #[serde(default)]
     pub portrait_header: bool,
+    #[serde(default)]
+    pub tutorial_footer: Option<String>,
     pub name: String,
     pub label: String,
     pub ink: String,

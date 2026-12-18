@@ -64,3 +64,7 @@ cargo run --locked -- preview examples/first-frame.md --theme terminal-night -o 
 [工作区与架构](docs/architecture/README.md) · [渠道能力](docs/platforms/README.md) · [贡献说明](CONTRIBUTING.md)
 
 代码、主题定义和示例代码按 [Apache-2.0](LICENSE) 授权。原创文档与教程文字按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 授权，转载或修改请遵守[署名说明](NOTICE.md)。
+
+### 纸上来信 · 单一实验入口
+
+当原文页已汇总教程、源码和实验时，在正文末尾、`[[signature]]` 之前单独写一段 `[[tutorial]]`，并用 `--source` 或批次的 `source` 指定该 HTTPS 页面。微信稿会显示一次「配套实验」提示。请移除手写的重复入口。正文中其他外链仍保留可复制地址。[合成预览](docs/previews/tutorial.html)

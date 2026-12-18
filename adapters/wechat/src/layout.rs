@@ -172,8 +172,9 @@ impl Plan {
             true,
         )?;
         let mut images = Vec::new();
-        let mut body =
-            motepress_content::body_html(a)?.replace("<p>[[signature]]</p>", "<!-- signature -->");
+        let mut body = motepress_content::body_html(a)?
+            .replace("<p>[[signature]]</p>", "<!-- signature -->")
+            .replace("<p>[[tutorial]]</p>", "<!-- tutorial -->");
         ensure!(
             !body.contains("mp-image-slot-"),
             "reserved image marker in text"
@@ -250,6 +251,26 @@ impl Plan {
             signature =
                 format!(r#"<section style="text-align:center;font-size:14px">{tail}</section>"#);
             body = main.to_owned();
+        }
+        const TUTORIAL: &str = "<!-- tutorial -->";
+        if body.contains(TUTORIAL) || signature.contains(TUTORIAL) {
+            ensure!(
+                body.matches(TUTORIAL).count() == 1
+                    && body.trim_end().ends_with(TUTORIAL)
+                    && !signature.contains(TUTORIAL),
+                "place [[tutorial]] once at the end, before [[signature]]"
+            );
+            ensure!(!source.is_empty(), "[[tutorial]] requires an HTTPS source");
+            let hint = t
+                .tutorial_footer
+                .as_deref()
+                .context("theme lacks tutorial footer")?;
+            let card = format!(
+                r#"<section style="margin:24px 0;padding:0 14px;border-left:3px solid {};color:inherit;font-size:15px;line-height:1.8"><strong style="display:block;color:inherit">配套实验</strong>{}</section>"#,
+                t.accent,
+                escape(hint)
+            );
+            body = body.replace(TUTORIAL, &card);
         }
         if let Some(bytes) = avatar {
             let picture = Picture::portrait(bytes)?;

@@ -472,3 +472,43 @@ fn lost_links_are_not_markup_only_or_silently_rewritten() {
     assert_eq!(run().unwrap().status, "review");
     assert_eq!(m.updates.get(), 0);
 }
+
+#[test]
+fn paper_tutorial_footer_is_opt_in_and_requires_a_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let md = dir.path().join("test.md");
+    fs::write(
+        dir.path().join("img.png"),
+        include_bytes!("../../../examples/diamond.png"),
+    )
+    .unwrap();
+    let render = |tail: &str, source: &str| {
+        fs::write(
+            &md,
+            format!(
+                "---\nauthor: 示例\nbrand: 示例社\ncover: img.png\n---\n# 试稿\n\n正文\n\n{tail}"
+            ),
+        )
+        .unwrap();
+        let article = motepress_content::load(&md, None, None).unwrap();
+        Plan::with_byline(
+            &article,
+            "paper-letter",
+            "",
+            source,
+            None,
+            "",
+            Byline::Native,
+        )
+    };
+    let url = "https://example.org/lesson/";
+    let tail = "[[tutorial]]\n\n[[signature]]\n\n落款";
+    let html = render(tail, url).unwrap().preview();
+    assert_eq!(html.matches("阅读原文").count(), 1);
+    assert!(html.find("配套实验").unwrap() < html.find("落款").unwrap());
+    assert!(!html.contains("[[tutorial]]") && !html.contains("复制地址"));
+    assert!(render(tail, "").is_err());
+    assert!(render("[[tutorial]]\n\n[[tutorial]]", url).is_err());
+    assert!(render("[[signature]]\n\n[[tutorial]]", url).is_err());
+    assert!(!render("文末", url).unwrap().preview().contains("配套实验"));
+}
