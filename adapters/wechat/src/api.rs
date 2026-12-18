@@ -208,6 +208,16 @@ impl Api for Wechat {
     }
 }
 
+impl Wechat {
+    pub(crate) fn published(&self) -> Result<Value> {
+        receive(
+            self.post("freepublish/batchget")
+                .json(&json!({"offset":0,"count":20,"no_content":0})),
+            "published records",
+        )
+    }
+}
+
 #[cfg(test)]
 mod wire {
     use super::*;
@@ -225,6 +235,7 @@ mod wire {
             let mut article = Value::Null;
             for route in [
                 "stable_token",
+                "freepublish/batchget",
                 "draft/batchget",
                 "media/uploadimg",
                 "material/add_material",
@@ -266,6 +277,10 @@ mod wire {
                         assert_eq!(payload()["force_refresh"],false);
                         json!({"access_token":"test-token","expires_in":7200})
                     }
+                    "freepublish/batchget"=>{
+                        assert_eq!(payload(),json!({"offset":0,"count":20,"no_content":0}));
+                        json!({"item":[]})
+                    }
                     "draft/batchget" if article.is_null()=>{
                         assert_eq!(payload()["offset"],0);
                         json!({"total_count":1,"item":[{"content":{"news_item":[{"title":"known"}]}}]})
@@ -295,6 +310,7 @@ mod wire {
         let (api, app) =
             Wechat::authenticate(client, origin, "local".into(), "fixture".into()).unwrap();
         let d = tempfile::tempdir().unwrap();
+        assert_eq!(api.published().unwrap()["item"], json!([]));
         crate::execute(&api, &crate::tests::plan(), d.path(), &app, "known").unwrap();
         let msg = api.list(0).unwrap_err().to_string();
         assert!(

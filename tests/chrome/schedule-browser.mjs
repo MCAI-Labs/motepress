@@ -1,3 +1,4 @@
+import { inspectPublication } from "../../extensions/wechat/publication.mjs";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 
@@ -139,6 +140,15 @@ try {
   });
   assert.match(await run("locate"), /同名预约/);
   assert.equal(await p.evaluate(() => window.cancelled), false);
+  const inspect = () => p.evaluate("(" + inspectPublication.toString() + ")(" + JSON.stringify(task) + ",true)");
+  assert.match(await inspect(), /没有唯一/);
+  await p.setContent(`<span class="appmsg_account_name">测试号</span><ul><li>
+    <a class="weui-desktop-mass-appmsg__title" href="https://mp.weixin.qq.com/s/mock">样例</a>
+    <span class="weui-desktop-mass__time">2099年12月20日 20:01</span>
+    <div>送达 8人 失败 0人</div></li></ul>`);
+  assert.deepEqual(JSON.parse(await inspect()),{url:"https://mp.weixin.qq.com/s/mock",at:"2099-12-20 20:01",delivered:8,failed:0});
+  await p.locator("li div").evaluate(e=>e.innerText="阅读 9人");
+  assert.equal(JSON.parse(await inspect()).delivered,null);
   console.log("Chrome fixture passed");
 } finally {
   await browser.close();

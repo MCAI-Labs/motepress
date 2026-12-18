@@ -1,7 +1,9 @@
 mod batch;
+mod home;
 mod preferences;
 mod profile;
 mod schedule;
+mod verify;
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
 use motepress_core::{Article, check_id};
@@ -87,6 +89,9 @@ struct DraftArgs {
 
 #[derive(Subcommand)]
 enum Action {
+    /// Read-only post-publication checks. Scheduling alone never connects.
+    #[command(subcommand)]
+    Verify(verify::Command),
     /// Local WeChat scheduling plans. Never sends or cancels a remote post.
     #[command(subcommand)]
     Schedule(schedule::Command),
@@ -162,6 +167,7 @@ fn read(workspace: &Path, input: &str) -> Result<Article> {
 fn main() -> Result<()> {
     let Cli { workspace, action } = Cli::parse();
     match action {
+        Action::Verify(command) => verify::run(&workspace, command)?,
         Action::Schedule(command) => schedule::run(&workspace, command)?,
         Action::Batch(args) => batch::run(&workspace, args)?,
         Action::Draft(mut args) => {

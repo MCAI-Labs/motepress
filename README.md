@@ -8,6 +8,8 @@
 
 For articles that already show the author under the WeChat title, run `cargo run --locked -- draft examples/paper-letter.md --native-author --avatar examples/diamond.png`. The portrait header keeps the brand and issue. Emphasis follows the reader’s text color. [Open the synthetic HTML preview](docs/previews/paper-letter.html).
 
+**v0.5.4** [Post-publication checks](docs/platforms/wechat-verify.md) · Register a local check with `motepress verify schedule WX-001 --article examples/paper-letter.md --after 5m` after planning. Run `verify due` from a scheduler. Reports separate publication, delivery evidence and simulated mobile screenshots.
+
 **v0.4.3** [WeChat scheduling assistant](docs/platforms/wechat-schedule.md) · Prepare local plans, check revisions, help fill notification settings and inspect existing reservations. Submission and remote cancellation remain manual.
 
 **v0.3.6** [WeChat link checks](docs/platforms/wechat-batch.md#links) distinguish retained anchors, copyable text and missing destinations. WeChat drafts include a visible fallback for external web links.

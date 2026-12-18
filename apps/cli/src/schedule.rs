@@ -42,22 +42,22 @@ pub enum Command {
 
 #[derive(Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
-struct Task {
-    schema: u8,
-    id: String,
-    brand: String,
-    title: String,
-    author: String,
-    at: String,
-    audience: String,
-    source: String,
-    native_author: bool,
-    revision: String,
-    text_hash: String,
-    images: usize,
+pub(super) struct Task {
+    pub(super) schema: u8,
+    pub(super) id: String,
+    pub(super) brand: String,
+    pub(super) title: String,
+    pub(super) author: String,
+    pub(super) at: String,
+    pub(super) audience: String,
+    pub(super) source: String,
+    pub(super) native_author: bool,
+    pub(super) revision: String,
+    pub(super) text_hash: String,
+    pub(super) images: usize,
 }
 
-fn stamp(at: &str) -> Result<i64> {
+pub(super) fn stamp(at: &str) -> Result<i64> {
     let fmt = format_description!("[year]-[month]-[day] [hour]:[minute]");
     ensure!(at.len() == 16, "expected YYYY-MM-DD HH:MM (UTC+8)");
     Ok(PrimitiveDateTime::parse(at, fmt)?

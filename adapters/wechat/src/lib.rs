@@ -1,4 +1,4 @@
-//! Draft-only WeChat adapter. Network activity is explicit.
+//! Readback and draft WeChat adapter. Network activity is explicit.
 mod api;
 mod batch;
 pub use batch::BatchSession;
@@ -266,3 +266,4 @@ fn receipt_name(plan: &Plan) -> Result<String> {
     hash.update(serde_json::to_vec(&identity)?);
     Ok(format!("{:x}.json", hash.finalize()))
 }
+pub mod publication;

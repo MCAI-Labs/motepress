@@ -24,9 +24,14 @@ jobs:
         run: |
           npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
           node tests/chrome/schedule-browser.mjs
+          node tools/verify/test.mjs
       - name: Follow the README
         run: |
           cargo build --locked
+          target/debug/motepress schedule plan examples/paper-letter.md --at '2099-01-06 20:00'
+          target/debug/motepress verify schedule WX-001 --article examples/paper-letter.md --after 5m
+          target/debug/motepress verify due
+          target/debug/motepress verify list | grep 'attempts 0'
           target/debug/motepress validate examples/first-frame.md
           target/debug/motepress import examples/first-frame.md
           target/debug/motepress preview RS-DEMO --theme paper-letter

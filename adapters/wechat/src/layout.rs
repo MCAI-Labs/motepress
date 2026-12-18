@@ -374,6 +374,15 @@ impl Plan {
         }
     }
     /// Match editor text without exporting draft HTML or media URLs.
+    pub fn link_digests(&self) -> Vec<String> {
+        use sha2::{Digest, Sha256};
+        let doc = scraper::Html::parse_fragment(&self.html);
+        doc.select(&scraper::Selector::parse("a[href]").unwrap())
+            .filter_map(|a| a.value().attr("href"))
+            .map(|s| format!("{:x}", Sha256::digest(s.as_bytes())))
+            .collect()
+    }
+
     pub fn text_digest(&self) -> String {
         use sha2::{Digest, Sha256};
         format!(

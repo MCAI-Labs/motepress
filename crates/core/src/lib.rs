@@ -13,6 +13,19 @@ pub struct Metadata {
     pub language: String,
     pub tags: Vec<String>,
     pub cover: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub verify: Option<Verification>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Verification {
+    pub enabled: Option<bool>,
+    pub after: Option<String>,
+    pub retry: Option<u8>,
+    pub interval: Option<String>,
+    pub mobile: Option<bool>,
+    pub dark_mode: Option<bool>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
