@@ -14,7 +14,7 @@ fn snapshot(workspace: &Path, library: &Path) -> Result<catalog::Catalog> {
 pub fn watch(ui: &Desktop, state: Rc<RefCell<State>>) -> slint::Timer {
     let weak = ui.as_weak();
     let timer = slint::Timer::default();
-    let mut next = Instant::now() + PERIOD;
+    let mut last = Instant::now();
     let mut pending = None;
     let (tx, rx) = mpsc::sync_channel(1);
     ui.on_refresh(move || {
@@ -26,13 +26,18 @@ pub fn watch(ui: &Desktop, state: Rc<RefCell<State>>) -> slint::Timer {
         move || {
             let Some(ui) = weak.upgrade() else { return };
             let requested = rx.try_recv().is_ok();
-            if pending.is_none() && (requested || Instant::now() >= next) {
+            let interval = if ui.get_slow() {
+                Duration::from_secs(30)
+            } else {
+                PERIOD
+            };
+            if pending.is_none() && (requested || last.elapsed() >= interval) {
                 let data = state.borrow();
                 let root = data.workspace.clone();
                 let library = data.library.clone();
                 let (send, recv) = mpsc::channel();
                 pending = Some(recv);
-                next = Instant::now() + PERIOD;
+                last = Instant::now();
                 ui.set_busy(true);
                 std::thread::spawn(move || {
                     let _ = send.send(snapshot(&root, &library));

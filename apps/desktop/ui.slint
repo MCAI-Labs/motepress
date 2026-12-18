@@ -63,7 +63,28 @@ export component Desktop inherits Window {
     callback media-action(int);
     callback history-action(int,string);
     callback wechat(int);
+    callback operate(int);
+    in property<string> greeting;
+    in property<int> pending;
+    in property<int> local-count;
+    in-out property<bool> slow;
+    in-out property<bool> notify-all;
+    in-out property<string> planned;
+    in-out property<int> confirm-op:-1;
+    in-out property<string> report;
+    in-out property<string> slug;
+    in-out property<string> owner;
+    in-out property<string> repo;
+    in-out property<string> lesson;
+    in-out property<string> site;
+    in-out property<string> summary;
+    in-out property<string> english;
+    in-out property<string> commit-id;
     changed page => {
+        root.confirm-op=-1;root.report="";
+        if root.page==13 || root.page==14 {root.operate(5);}
+        if root.page==12 {root.notify-all=false;root.planned="";}
+
         root.message="";root.wx-ready=false;
         if root.page==9 {root.media=[];root.media-action(0);}
         if root.page==10 {root.versions=[];root.history-action(3,"");}
@@ -131,58 +152,45 @@ export component Desktop inherits Window {
     callback insert(string);
     callback refresh();
     init => { Palette.color-scheme = ColorScheme.light; }
-    HorizontalLayout {
+    Rectangle {background:Colors.paper;}
+    VerticalLayout {
+      Rectangle {
+        background:#0d1e35;height:60px;
+        HorizontalLayout {
+            padding-left:24px;padding-right:24px;spacing:15px;
+            Image {source:@image-url("icon.svg");width:35px;image-fit:contain;}
+            Label {text:"MotePress Desktop";font-size:20px;font-weight:800;color:white;}
+            Label {text:root.brand;horizontal-alignment:right;color:white;font-weight:600;}
+            Label {text:root.stale?"●  刷新异常":"●  本地已连接";color:root.stale?#ffac65:#73e2ba;width:126px;}
+            Action {height:60px;rail:true;caption:"⚙  设置";width:94px;tap=>{root.page=7;}}
+            Action {height:60px;rail:true;caption:root.dark?"◐  浅色":"◑  深色";width:94px;tap=>{root.dark=!root.dark;}}
+        }
+      }
+      HorizontalLayout {
         Rectangle {
-            width: 207px; background: #0d1e35;
+            width:200px;background:#102640;
             VerticalLayout {
-                padding: 18px; padding-top: 20px; spacing: 4px;
-                HorizontalLayout {
-                    height: 46px; spacing: 10px;
-                    Image { source: @image-url("icon.svg"); width: 46px; height: 46px; image-fit: contain; }
-                    VerticalLayout {
-                        Label { text:"MotePress"; font-size: 21px; color: white; font-weight: 800; }
-                        Label { text:"D E S K T O P"; color: #a4bad1; font-size: 11px; }
-                    }
+                padding:14px;spacing:2px;
+                for item[i] in ["工作台","今日概览","发布日历","自动验收","内容管理","文章库","创作室","素材库","模板中心","发布管理","微信公众号","GitHub","Zola"]: Rectangle {
+                    property<int> dest:[-1,4,0,2,-1,5,1,9,8,-1,11,13,14][i];
+                    height:dest==-1?32px:35px;
+                    if dest==-1: Note {text:item;x:12px;color:#91a9c5;font-weight:700;}
+                    if dest!=-1: Action {rail:true;caption:"   "+item;active:root.page==parent.dest || (parent.dest==11 && root.page==12)||(parent.dest==1 && root.page==10);tap=>{root.page=parent.dest;}}
                 }
-                Rectangle { height: 12px; }
-                for item[i] in ["01     今日概览","02     文章库","03     创作室","04     模板中心","05     素材与封面","06     版本历史","07     微信草稿","08     发布日历","09     自动验收","10     工作空间"]: Action {
-                    caption: item; active: root.page == [4,5,1,8,9,10,11,0,2,7][i]; rail: true;
-                    tap => { root.page = [4,5,1,8,9,10,11,0,2,7][i]; }
-                }
-                Rectangle { height: 10px; }
-                Note { text: "   本地文章   /   \{root.stories.length}"; color: #94abc8; height: 34px; }
-                ScrollView {
-                    horizontal-scrollbar-policy: always-off;
-                    VerticalLayout {
-                        width: parent.visible-width; alignment: start;
-                        for s[i] in root.stories: Action {
-                            rail: true; caption: (i == root.current && root.page == 1 ? "●    " : "·     ") + s.id;
-                            tap => { if s.local { root.choose(i); } }
-                        }
-                    }
-                }
-                Action { caption: root.dark ? "切换浅色模式" : "切换深色模式"; rail: true; tap => { root.dark = !root.dark; } }
-                Action { caption: "关于   /   v0.8.6"; rail: true; active: root.page == 3; tap => { root.page = 3; } }
+                Rectangle {}
+                Action {caption:"系统设置";rail:true;active:root.page==7;tap=>{root.page=7;}}
+                Action {caption:"关于   /   v0.8.9";rail:true;active:root.page==3;tap=>{root.page=3;}}
             }
         }
         VerticalLayout {
-            padding: 25px; spacing: 16px;
+            padding:22px;spacing:12px;
             HorizontalLayout {
-                height: 68px; spacing: 14px;
-                VerticalLayout {
-                    Note { text:"MOTEPRESS    /    本地创作室    ·    北京时间"; color: Colors.accent; font-weight: 700; }
-                    Label {
-                        text: root.page==9?"素材与封面":root.page==10?"版本历史":root.page==11?"微信草稿":root.page == 8 ? "模板中心" : root.page == 4 ? "今日概览" : root.page == 5 ? "文章库" : root.page == 6 ? "本地新稿" : root.page == 7 ? "工作空间" : root.page == 0 ? "发布日历" : root.page == 2 ? "自动验收" : root.page == 3 ? "关于 MotePress" : root.headline;
-                        font-size: 26px; font-weight: 800;
-                    }
-                }
-                VerticalLayout {
-                    width: 236px; alignment: center; spacing: 5px;
-                    Note { text:root.stale ? "刷新异常 · 数据可能过期" : "本地工作区   /   每 5 秒刷新"; color: root.stale ? Colors.accent : Colors.quiet; }
-                    Note { text:"上次读取   " + root.now; }
-                }
-                Action {caption:"＋ 新建文章";width:116px;active:true;tap=>{root.duplicate=false;root.page=6;}}
-                Action { caption: root.busy ? "读取中…" : "刷新状态"; width: 96px; tap => { root.refresh(); } }
+                height:46px;spacing:14px;
+                Label {text:root.page==4?root.greeting:root.page==13?"GitHub   /   教程":root.page==14?"Zola   /   技术网站":root.page==12?"排期与验收交接":root.page==9?"素材库与封面":root.page==10?"版本历史":root.page==11?"微信公众号":root.page==8?"模板中心":root.page==5?"文章库":root.page==6?"本地新稿":root.page==7?"系统设置":root.page==0?"发布日历":root.page==2?"自动验收":root.page==3?"关于 MotePress":root.headline;font-size:25px;font-weight:800;}
+                if root.page==1: Action {caption:"版本历史";width:108px;tap=>{root.page=10;}}
+                if root.page==11 || root.page==0: Action {caption:"排期交接";width:108px;tap=>{root.page=12;}}
+                if root.page>=9: Action {caption:"切换文章";width:108px;tap=>{root.page=5;}}
+                Action {caption:"＋ 新建文章";width:128px;active:true;tap=>{root.duplicate=false;root.page=6;}}
             }
             if root.page >= 9: VerticalLayout {
                 spacing:12px;
@@ -236,6 +244,41 @@ export component Desktop inherits Window {
                         TextEdit {text:root.diff;read-only:true;wrap:word-wrap;}
                         Note {text:"恢复前会保留当前副本。源稿、排期和验收任务保持不变。";height:26px;}
                         if root.history-key!="": Action {caption:root.restore-ready?"确认恢复至此版本":"恢复本地副本";active:true;tap=>{root.history-action(2,root.history-key);}}
+                    }}
+                }
+                if root.page==12: Card {VerticalLayout {padding:24px;spacing:14px;
+                    Label {text:"微信扩展交接包";font-size:19px;font-weight:700;height:32px;}
+                    Note {text:"北京时间  ·  发布后 5 分钟验收  ·  存在排期冲突时禁止导出";height:26px;}
+                    HorizontalLayout {height:42px;spacing:12px;
+                        LineEdit {text <=> root.planned;placeholder-text:"YYYY-MM-DD HH:MM";edited(v)=>{root.confirm-op=-1;}}
+                        Action {width:190px;caption:root.notify-all?"通知全部关注用户":"不发送群发通知";active:root.notify-all;tap=>{root.notify-all=!root.notify-all;root.confirm-op=-1;}}
+                        Action {width:130px;caption:"排期预检";active:true;tap=>{root.operate(0);}}
+                    }
+                    TextEdit {read-only:true;text:root.report;wrap:word-wrap;}
+                    if root.confirm-op==0: Action {caption:"确认导出本地交接包";active:true;tap=>{root.operate(4);}}
+                    Note {text:"只生成文件。请在微信编辑器中核对标题、时间和通知范围，再由本人扫码。";height:26px;}
+                }}
+                if root.page==13 || root.page==14: HorizontalLayout {spacing:14px;
+                    Card {width:410px;VerticalLayout {padding:18px;spacing:8px;
+                        Label {text:root.page==13?"GitHub 来源与版本":"Zola 站点与摘要";font-weight:700;height:30px;}
+                        HorizontalLayout {spacing:8px;
+                            LineEdit {width:119px;text <=> root.slug;placeholder-text:"渠道编号";edited(v)=>{root.confirm-op=-1;}}
+                            LineEdit {width:119px;text <=> root.owner;placeholder-text:"GitHub 组织";edited(v)=>{root.confirm-op=-1;}}
+                            LineEdit {width:119px;text <=> root.repo;placeholder-text:"仓库名";edited(v)=>{root.confirm-op=-1;}}
+                        }
+                        LineEdit {text <=> root.lesson;placeholder-text:"教程相对目录";edited(v)=>{root.confirm-op=-1;}}
+                        LineEdit {text <=> root.commit-id;placeholder-text:"来源提交号（40 位）";edited(v)=>{root.confirm-op=-1;}}
+                        LineEdit {text <=> root.site;placeholder-text:"网站根地址 https://example.org/";edited(v)=>{root.confirm-op=-1;}}
+                        LineEdit {text <=> root.summary;placeholder-text:"中文摘要";edited(v)=>{root.confirm-op=-1;}}
+                        LineEdit {text <=> root.english;placeholder-text:"English summary";edited(v)=>{root.confirm-op=-1;}}
+                        Action {caption:"比较三渠道版本";active:true;tap=>{root.operate(1);}}
+                    }}
+                    Card {VerticalLayout {padding:18px;spacing:10px;
+                        Label {text:"微信   /   GitHub   /   Zola";height:26px;font-weight:700;}
+                        HorizontalLayout {spacing:10px;Action {caption:root.page==13?"查看 README":"查看站点稿";tap=>{root.operate(3);}}Action {caption:"比较上个版本";tap=>{root.operate(2);}}}
+                        TextEdit {text:root.report;read-only:true;wrap:word-wrap;}
+                        if root.confirm-op>0: Action {active:true;caption:root.confirm-op==2?"确认回退本地版本":"确认应用到本地";tap=>{root.operate(4);}}
+                        Note {text:"仅生成本地文件，不推送、不部署、不写入微信。";height:26px;}
                     }}
                 }
                 if root.page==11: Card {VerticalLayout {padding:28px;spacing:18px;
@@ -355,73 +398,44 @@ export component Desktop inherits Window {
                 Rectangle {}
             }
             if root.page == 4: VerticalLayout {
-                spacing: 18px;
-                HorizontalLayout {
-                    spacing: 14px; height: 108px;
-                    for metric[i] in ["文章总数","待发布","今日验收","需核查"]: Card {
-                        VerticalLayout {
-                            padding: 17px;
-                            Note { text:metric; }
-                            Label { text: [root.stories.length,root.scheduled,root.today.length,root.warnings][i]; font-size: 32px; font-weight:800; color:i == 1 ? Colors.accent : Colors.ink; }
+                spacing:14px;
+                HorizontalLayout {height:98px;spacing:14px;
+                    for title[i] in ["文章总数","待发布","待验收"]: Card {
+                        VerticalLayout {padding:15px;padding-left:22px;
+                            Note {text:title;font-size:15px;}
+                            Label {text:[root.stories.length,root.scheduled,root.pending][i];font-weight:800;font-size:32px;color:i==1?Colors.accent:Colors.ink;}
                         }
+                        TouchArea {mouse-cursor:pointer;clicked=>{root.page=[5,0,2][i];}}
                     }
                 }
-                HorizontalLayout {
-                    spacing:18px;
-                    Card {
-                        VerticalLayout {
-                            padding:20px;spacing:14px;
-                            HorizontalLayout {
-                                height:42px;
-                                Label {text:"最近排期";font-size:20px;font-weight:700;}
-                                Action {caption:"查看日历  →";width:110px;tap=>{root.page=0;}}
-                            }
-                            ScrollView {
-                                horizontal-scrollbar-policy:always-off;
-                                VerticalLayout {
-                                    width: parent.visible-width;spacing:12px;alignment:start;
-                                    for idx in root.upcoming: Rectangle {
-                                        height:86px;
-                                        background: touch.has-hover ? Colors.paper : transparent;
-                                        HorizontalLayout {
-                                            spacing:14px;
-                                            Image {source:root.stories[idx].cover;width:142px;image-fit:contain;}
-                                            VerticalLayout {
-                                                Note {text:root.stories[idx].at+"    /    "+root.stories[idx].id;color:Colors.accent;}
-                                                Label {text:root.stories[idx].title;font-weight:700;wrap:word-wrap;}
-                                            }
-                                        }
-                                        touch:=TouchArea {mouse-cursor:pointer;clicked=>{if root.stories[idx].local {root.choose(idx);}}}
-                                    }
-                                    if root.upcoming.length == 0: Note {text:"暂无后续排期";height:60px;}
-                                }
-                            }
-                        }
+                Card {vertical-stretch:1;VerticalLayout {padding:18px;spacing:6px;
+                    HorizontalLayout {height:36px;
+                        Label {text:"最近排期";font-size:19px;font-weight:700;}
+                        Note {text:root.warnings>0?"需核查   \{root.warnings}":"北京时间";horizontal-alignment:right;}
                     }
-                    Card {
-                        width:300px;
-                        VerticalLayout {
-                            padding:20px;spacing:16px;
-                            Label {text:"今日验收";height:42px;font-size:20px;font-weight:700;}
-                            ScrollView {
-                                horizontal-scrollbar-policy:always-off;
-                                VerticalLayout {
-                                    width:parent.visible-width;spacing:10px;alignment:start;
-                                    for idx in root.today: Rectangle {
-                                        height:108px;background:Colors.paper;border-radius:10px;
-                                        VerticalLayout {
-                                            padding:12px;
-                                            Note {text:root.stories[idx].next;color:Colors.accent;}
-                                            Label {text:root.stories[idx].title;wrap:word-wrap;font-weight:600;}
-                                            Note {text:root.stories[idx].check;}
-                                        }
-                                    }
-                                    if root.today.length == 0: Note {text:"今天没有待执行的验收";height:50px;}
-                                }
+                    ScrollView {horizontal-scrollbar-policy:always-off;VerticalLayout {width:parent.visible-width;alignment:start;
+                        for index in root.upcoming: Rectangle {
+                            height:53px;
+                            Rectangle {y:0px;background:Colors.line;height:1px;}
+                            HorizontalLayout {spacing:16px;
+                                Label {text:root.stories[index].at;width:170px;font-weight:600;color:Colors.accent;}
+                                Image {source:root.stories[index].cover;width:72px;image-fit:contain;}
+                                Label {text:root.stories[index].title;font-weight:600;}
+                                Note {text:root.stories[index].check;width:106px;horizontal-alignment:right;}
                             }
-                            Note {text:"仅显示本地计划和验收记录";height:24px;}
-                            Action {caption:"查看全部验收  →";tap=>{root.page=2;}}
+                            TouchArea {mouse-cursor:pointer;clicked=>{if root.stories[index].local {root.choose(index);}else{root.page=0;}}}
                         }
+                        if root.upcoming.length==0: Note {text:"暂无后续排期";height:56px;}
+                    }}
+                }}
+                Label {text:"渠道状态";font-size:19px;font-weight:700;height:28px;}
+                HorizontalLayout {height:86px;spacing:14px;
+                    for name[i] in ["微信公众号","GitHub","Zola"]: Card {
+                        VerticalLayout {padding:16px;spacing:6px;
+                            Label {text:name+"     ›";font-weight:700;font-size:17px;}
+                            Note {text:i==0?"本地排期   \{root.scheduled} 篇":"本地版本   \{root.local-count} 篇";}
+                        }
+                        TouchArea {mouse-cursor:pointer;clicked=>{root.page=[11,13,14][i];}}
                     }
                 }
             }
@@ -478,8 +492,16 @@ export component Desktop inherits Window {
             if root.page == 7: Card {
                 VerticalLayout {
                     padding:24px;spacing:10px;
+                    HorizontalLayout {spacing:8px;height:42px;
+                        Action {caption:root.slow?"每 30 秒刷新":"每 5 秒刷新";tap=>{root.slow=!root.slow;}}
+                        ComboBox {width:120px;model:["360","390","430"];current-index:root.phone-width==360?0:root.phone-width==430?2:1;selected(v)=>{root.phone-width=v.to-float();}}
+                        Action {caption:root.phone-dark?"手机深色":"手机浅色";tap=>{root.phone-dark=!root.phone-dark;}}
+                        Action {caption:"检查工作区";tap=>{root.operate(6);}}
+                        Action {caption:"保存偏好";active:true;tap=>{root.operate(7);}}
+                    }
+                    Note {text:root.report;height:26px;}
                     for path[i] in root.locations: VerticalLayout {
-                        height:74px;
+                        height:60px;
                         Note {text:["排期与验收 · 只读","稿件与素材 · 只读","桌面副本 · 已独占锁定"][i];color:Colors.accent;}
                         Label {text:path;wrap:word-wrap;}
                     }
@@ -584,8 +606,18 @@ export component Desktop inherits Window {
                 }
             }
             if root.page == 1 && !root.stories[root.current].local: Label { text:"请选择有本地正文的文章"; }
-            if root.page == 3: AboutSlint {}
-            Note { text: root.status; height:22px; }
+            if root.page == 3: Card {VerticalLayout {padding:30px;spacing:15px;
+                Label {text:"MotePress Desktop    v0.8.9";font-size:23px;font-weight:700;height:48px;}
+                Note {text:"本地创作与多渠道内容管理    /    Rust + Slint";height:28px;}
+                AboutSlint {}
+            }}
+            HorizontalLayout {height:30px;spacing:14px;
+                Note {text:"最近更新   "+root.now;width:228px;}
+                Note {text:root.stale?"刷新失败，已保留上次数据":root.page==4?"":root.status;color:root.stale?Colors.accent:Colors.quiet;}
+                Note {text:root.slow?"每 30 秒刷新":"每 5 秒刷新";width:100px;}
+                Action {height:30px;width:80px;caption:root.busy?"读取中…":"刷新";tap=>{root.refresh();}}
+            }
+        }
         }
     }
 }

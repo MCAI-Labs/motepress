@@ -61,9 +61,11 @@ fn step(ui: &Desktop, out: &Path, n: usize) -> Result<bool> {
     match n {
         0 => {
             capture(ui, out, "overview")?;
-            ui.set_page(0);
+            ui.set_dark(true);
         }
         1 => {
+            capture(ui, out, "overview-dark")?;
+            ui.set_page(0);
             capture(ui, out, "calendar")?;
             ui.invoke_shift(1);
             ui.invoke_shift(-1);
@@ -102,9 +104,24 @@ fn step(ui: &Desktop, out: &Path, n: usize) -> Result<bool> {
                 return Ok(false);
             }
             if n == 5 {
+                ui.set_phone_width(430);
+                ui.set_slow(true);
+                ui.invoke_operate(7);
+                ensure!(
+                    ui.get_report().contains("检查通过"),
+                    "workspace check failed: {}",
+                    ui.get_report()
+                );
+                ui.set_phone_width(360);
+                ui.set_slow(false);
+                operations::preferences(&out.join("drafts"), ui)?;
+                ensure!(ui.get_phone_width() == 430 && ui.get_slow(), "preferences");
                 capture(ui, out, "workspace")?;
+                ui.set_slow(false);
+                ui.set_phone_width(390);
+                ui.invoke_operate(7);
             }
-            let i = (n - 5) / 6;
+            let i = (n - 5) / 9;
             let Some(s) = stories.row_data(i) else {
                 ensure!(n < 120, "automatic refresh timed out");
                 if ui.get_revision() == 0 {
@@ -123,6 +140,12 @@ fn step(ui: &Desktop, out: &Path, n: usize) -> Result<bool> {
                 for row in stories.iter() {
                     println!("refreshed {} | {} | {}", row.id, row.check, row.details);
                 }
+                ui.invoke_operate(6);
+                ensure!(
+                    ui.get_report().contains("检查通过"),
+                    "final workspace check {}",
+                    ui.get_report()
+                );
                 capture(ui, out, "refreshed")?;
                 let count = stories.row_count();
                 let text = ui.get_markdown();
@@ -154,7 +177,7 @@ fn step(ui: &Desktop, out: &Path, n: usize) -> Result<bool> {
                 );
                 return Ok(true);
             };
-            match (n - 5) % 6 {
+            match (n - 5) % 9 {
                 0 => {
                     ensure!(s.local, "verification requires a local manuscript");
                     if !s.at.is_empty() {
@@ -255,7 +278,7 @@ fn step(ui: &Desktop, out: &Path, n: usize) -> Result<bool> {
                     );
                     ui.set_page(11);
                 }
-                _ => {
+                5 => {
                     ui.invoke_wechat(0);
                     ensure!(
                         ui.get_wx_detail().contains("离线演练通过"),
@@ -264,6 +287,94 @@ fn step(ui: &Desktop, out: &Path, n: usize) -> Result<bool> {
                     );
                     capture(ui, out, &format!("wechat-{i}"))?;
                     println!("{} assets, history, draft rehearsal OK", s.id);
+                    ui.set_page(12);
+                }
+                6 => {
+                    ui.set_planned("2099-02-03 20:00".into());
+                    ui.invoke_operate(0);
+                    if !s.at.is_empty() {
+                        ensure!(
+                            ui.get_report().contains("冲突") && ui.get_confirm_op() == -1,
+                            "conflict missed"
+                        );
+                    }
+                    capture(ui, out, &format!("handoff-{i}"))?;
+                    ui.set_page(13);
+                }
+                7 => {
+                    ui.set_slug(format!("DEMO-{i}").into());
+                    ui.set_owner("example".into());
+                    ui.set_repo("notes".into());
+                    ui.set_lesson("lessons/demo".into());
+                    ui.set_site("https://example.org/".into());
+                    ui.set_summary("本地测试".into());
+                    ui.set_english("Local rehearsal".into());
+                    ui.set_commit_id("0123456789abcdef0123456789abcdef01234567".into());
+                    ui.invoke_operate(1);
+                    ensure!(
+                        ui.get_confirm_op() == 1,
+                        "compare failed {}",
+                        ui.get_report()
+                    );
+                    capture(ui, out, &format!("channels-{i}"))?;
+                    ui.invoke_operate(4);
+                    ensure!(
+                        ui.get_report().contains("generation 1"),
+                        "apply failed {}",
+                        ui.get_report()
+                    );
+                    ui.invoke_operate(3);
+                    ensure!(
+                        ui.get_report().contains("/README.md"),
+                        "README readback failed {}",
+                        ui.get_report()
+                    );
+                    ui.set_page(14);
+                }
+                _ => {
+                    ui.set_summary("第二版".into());
+                    ui.invoke_operate(1);
+                    ui.set_summary("过期版本".into());
+                    ui.invoke_operate(4);
+                    ensure!(ui.get_report().contains("已停止"), "stale review accepted");
+                    ui.invoke_operate(1);
+                    ui.invoke_operate(4);
+                    ensure!(
+                        ui.get_report().contains("generation 2"),
+                        "second sync failed {}",
+                        ui.get_report()
+                    );
+                    ui.invoke_operate(2);
+                    ensure!(
+                        ui.get_confirm_op() == 2,
+                        "rollback unavailable {}",
+                        ui.get_report()
+                    );
+                    capture(ui, out, &format!("rollback-{i}"))?;
+                    ui.invoke_operate(4);
+                    ensure!(
+                        ui.get_report().contains("generation 3"),
+                        "rollback failed {}",
+                        ui.get_report()
+                    );
+                    ui.invoke_operate(3);
+                    ensure!(
+                        ui.get_report().contains("content/notes/")
+                            && ui.get_report().contains("本地测试")
+                            && !ui.get_report().contains("过期版本"),
+                        "rollback readback failed {}",
+                        ui.get_report()
+                    );
+                    ensure!(
+                        ui.get_report().contains("github")
+                            && ui.get_report().contains("zola")
+                            && ui.get_report().contains("wechat"),
+                        "status failed"
+                    );
+                    println!(
+                        "{} channels, stale review, rollback and schedule guard OK",
+                        s.id
+                    );
                 }
             }
         }

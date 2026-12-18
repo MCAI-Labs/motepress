@@ -6,7 +6,7 @@ mkdir -p "$1"
 dest="$(cd "$1" && pwd)"
 test ! -e "$dest/MotePress.app"
 cd "$(dirname "$0")/../../.."
-cargo build --locked --release -p motepress-desktop
+cargo build --locked --release -p motepress-desktop -p motepress
 exe="$(cargo metadata --locked --no-deps --format-version=1 | python3 -c 'import json,sys;print(json.load(sys.stdin)["target_directory"])')/release/motepress-desktop"
 version=$("$exe" --version | cut -d' ' -f2)
 tmp=$(mktemp -d)
@@ -22,6 +22,8 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$icons" -o "$app/Contents/Resources/MotePress.icns"
 cp "$exe" "$app/Contents/MacOS/"
+cp "$(dirname "$exe")/motepress" "$app/Contents/MacOS/"
+codesign --force --sign - "$app/Contents/MacOS/motepress"
 swiftc -O apps/desktop/macos/images.swift -o "$app/Contents/MacOS/MotePressImages"
 codesign --force --sign - "$app/Contents/MacOS/MotePressImages"
 swiftc -O apps/desktop/macos/preview.swift -o "$app/Contents/MacOS/MotePressPreview"

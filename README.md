@@ -8,7 +8,7 @@
 
 For articles that already show the author under the WeChat title, run `cargo run --locked -- draft examples/paper-letter.md --native-author --avatar examples/diamond.png`. The portrait header keeps the brand and issue. Emphasis follows the reader’s text color. [Open the synthetic HTML preview](docs/previews/paper-letter.html).
 
-**v0.8.6** [Desktop writing desk](apps/desktop/README.md) · Search your library, create or duplicate local drafts, edit metadata and Markdown, and export five offline editions. The macOS bundle includes a WebKit viewer for phone layouts and WeChat simulation. Use the media library to pick covers and insert images, restore a local revision or rehearse WeChat draft sync offline. Online drafts require explicit configuration and confirmation.
+**v0.8.9** [Desktop writing desk](apps/desktop/README.md) · Search your library, create or duplicate local drafts, edit metadata and Markdown, and export five offline editions. The macOS bundle includes a WebKit viewer for phone layouts and WeChat simulation. Use the media library to pick covers and insert images, restore a local revision or rehearse WeChat draft sync offline. Online drafts require explicit configuration and confirmation. The grouped dashboard includes local handoffs, reviewed WeChat/GitHub/Zola generations, rollback, workspace checks and saved preferences. Handoffs never submit a booking or start a job.
 
 **v0.8.0** [Desktop](apps/desktop/README.md) · Open a live local workspace with a five-second background refresh, stale-data warnings and a native macOS icon. Markdown copies stay separate from Web Studio and verification jobs.
 

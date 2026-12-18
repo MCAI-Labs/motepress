@@ -16,6 +16,7 @@ mod desk;
 mod edition;
 mod history;
 mod live;
+mod operations;
 mod panels;
 mod preview;
 mod remote;
@@ -155,6 +156,11 @@ impl State {
                 });
             }
         }
+        for row in &mut stories {
+            if let Ok(Some(generation)) = operations::generation(&self.drafts, &row.id) {
+                row.channels = format!("微信 · GitHub · Zola   /   本地版本 {generation}").into();
+            }
+        }
         let today = &data.now[..10];
         ui.set_upcoming(model(
             stories
@@ -196,6 +202,29 @@ impl State {
             );
         }
         let now = time::OffsetDateTime::now_utc().to_offset(time::macros::offset!(+8));
+        let greeting = match now.hour() {
+            0..=5 => "夜深了",
+            6..=11 => "早上好",
+            12..=17 => "下午好",
+            _ => "晚上好",
+        };
+        let name = stories
+            .get(idx)
+            .and_then(|r| self.docs.get(r.id.as_str()))
+            .map(|d| d.draft.author.trim())
+            .unwrap_or_default();
+        ui.set_greeting(if name.is_empty() {
+            greeting.into()
+        } else {
+            format!("{greeting}，{name}").into()
+        });
+        ui.set_pending(stories.iter().filter(|s| s.check == "等待验收").count() as i32);
+        ui.set_local_count(
+            stories
+                .iter()
+                .filter(|s| s.channels.contains("本地版本"))
+                .count() as i32,
+        );
         ui.set_now(format!("{}:{:02}", data.now, now.second()).into());
         ui.set_stories(model(stories));
         desk::filter(ui);
@@ -259,6 +288,7 @@ impl State {
 fn connect(ui: &Desktop, state: State) -> slint::Timer {
     let state = Rc::new(RefCell::new(state));
     panels::connect(ui, state.clone());
+    operations::connect(ui, state.clone());
     let weak = ui.as_weak();
     ui.on_pick(move |iso| {
         if let Some(d) = calendar::parse(&iso) {
@@ -452,10 +482,12 @@ fn main() -> Result<()> {
         docs,
     };
     let ui = Desktop::new()?;
+    operations::preferences(&state.drafts, &ui)?;
     workspace::configure(&ui, &state, profile.as_deref(), args.verify_ui.is_some())?;
     state.apply(&ui, catalog::load(&state.workspace, &state.library)?)?;
     if let Some(output) = &args.verify_ui {
         verify::editions(&state, output)?;
+        operations::exercise(&state, &ui)?;
     }
     let _refresh = connect(&ui, state);
     if let Some(output) = args.verify_ui {
