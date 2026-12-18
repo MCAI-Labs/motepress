@@ -373,6 +373,15 @@ impl Plan {
             &self.author
         }
     }
+    /// Match editor text without exporting draft HTML or media URLs.
+    pub fn text_digest(&self) -> String {
+        use sha2::{Digest, Sha256};
+        format!(
+            "{:x}",
+            Sha256::digest(super::summarize(&self.html).0.as_bytes())
+        )
+    }
+
     pub fn preview(&self) -> String {
         self.render_preview(false)
     }

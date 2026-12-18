@@ -8,6 +8,8 @@
 
 微信原创稿已在标题下显示作者时，运行 `cargo run --locked -- draft examples/paper-letter.md --native-author --avatar examples/diamond.png`。正文顶栏保留头像、品牌和期号，强调字跟随正文配色。[查看合成示例 HTML](docs/previews/paper-letter.html)。
 
+**v0.4.3** [微信定时发表助手](docs/platforms/wechat-schedule.md) · 本地排期、检查稿件版本、辅助填写时间与通知开关、核对已有预约。正式提交和取消微信预约由本人完成。
+
 **v0.3.6** [微信正文链接核验](docs/platforms/wechat-batch.md#links) 分别统计保留的链接、仅可复制的地址、缺失和额外的链接。外部网址会自动补充为可复制文本。
 
 **v0.3.5** [批量核验与原稿同步](docs/platforms/wechat-batch.md) · 运行 `cargo run --locked -- batch examples/wechat-batch.json` 离线生成手机预览和 Markdown、JSON 报告。支持按失败项重查，写入只执行一次。

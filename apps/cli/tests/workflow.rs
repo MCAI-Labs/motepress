@@ -435,3 +435,48 @@ fn batch_isolates_failures_and_retries_only_selected_rows() {
     fs::write(path, manifest.replace("WX-001", "WX-DEMO")).unwrap();
     assert!(run(d, &args, false).contains("duplicate article ID"));
 }
+
+#[test]
+fn local_schedule_guards_and_archive() {
+    let temp = tempfile::tempdir().unwrap();
+    let d = temp.path();
+    let md = include_str!("../../../examples/wechat.md");
+    fs::write(d.join("story.md"), md).unwrap();
+    fs::write(
+        d.join("diamond.png"),
+        include_bytes!("../../../examples/diamond.png"),
+    )
+    .unwrap();
+    let plan = [
+        "schedule",
+        "plan",
+        "story.md",
+        "--at",
+        "2099-12-01 20:00",
+        "--notify",
+        "--audience",
+        "all",
+    ];
+    for date in ["2000-12-01 20:00", "2099-02-29 20:00", "2099-12-01 24:00"] {
+        let mut bad = plan;
+        bad[4] = date;
+        run(d, &bad, false);
+    }
+    run(d, &plan[..6], false);
+    run(d, &plan, true);
+    run(d, &plan, false);
+    run(d, &["schedule", "check", "story.md"], true);
+    let path = d.join(".motepress/schedules/WX-DEMO.schedule.json");
+    let task = fs::read_to_string(&path).unwrap();
+    assert!(!task.contains("data:image") && !task.contains("见字如面"));
+    assert!(run(d, &["schedule", "list"], true).contains("local only"));
+    fs::write(d.join("story.md"), format!("{md}\n修改正文")).unwrap();
+    run(d, &["schedule", "check", "story.md"], false);
+    run(d, &["schedule", "cancel", "WX-DEMO"], false);
+    assert!(path.exists());
+    run(d, &["schedule", "cancel", "WX-DEMO", "--local-only"], true);
+    assert!(!path.exists());
+    let mut group = plan;
+    group[7] = "group:示例用户";
+    run(d, &group, true);
+}

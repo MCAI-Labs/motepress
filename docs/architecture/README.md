@@ -59,3 +59,7 @@ flowchart LR
 v0.2 由 [adapters/wechat](../../adapters/wechat) 实现单账号流程，CLI 默认离线，详见[微信指南](../platforms/wechat.md)。流程为本地预检 → 核实账号及权限 → 上传并记录素材 → 创建草稿 → 回读核对。工作空间按 AppID 哈希隔离，文件锁串行写入，正文、元数据与图片摘要标识本地回执。跨机器操作仍需人工协调。超时标记为待核对，先查远端再决定是否重试。校验标题、作者、图片顺序、封面和正文摘要，平台可能清洗样式，仍需手机预览。
 
 未来发布应持有独立权限和限定具体版本的审批记录，修改稿件将使审批失效。撤销授权后停止未执行的任务。日志不记录凭据、带令牌的 URL、正文或图片。v0.2.1 增加凭回执修改留言权限。先备份并复查远端文章，原稿变化即停止，更新后回读。
+
+### Local scheduling · v0.4.3
+
+The CLI owns the workspace lock and local plan lifecycle. The WeChat adapter computes a digest from the rendered text. A versioned JSON file transfers metadata to the active-tab extension. [Scheduling](../platforms/wechat-schedule.md) uses the platform’s visible controls. No CLI timer, background extension, remote submission or automatic cancellation is installed. The homepage readback is a separate observation and does not infer delivery.

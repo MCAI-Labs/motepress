@@ -15,7 +15,11 @@ Each milestone has an acceptance test. The v0.2 adapter passed offline contract 
 | 0.3.4 | Mobile preview · 手机排版预览 | 三种宽度和明暗外观，离线预览不改变草稿 |
 | 0.3.5 | Batch sync · 批量同步 | [原稿核验、失败恢复与报告](docs/platforms/wechat-batch.md)，超时后不重复写入 |
 | 0.3.6 | Link verification · 微信正文链接 | 独立核验链接目标和文字，按网址去重补充可复制地址 |
-| 0.4 | Adapters · 多平台导出 | GitHub、Zola 先支持目录导出，再按资质接入其他社媒 |
+| 0.4.0 | [本地排期](docs/platforms/wechat-schedule.md) | 北京时间、版本预检、冲突拒绝 |
+| 0.4.1 | Chrome 辅助定时 | 核对原稿与日期，辅助填写时间，不提交 |
+| 0.4.2 | 通知与额度 | 全员、分组开关、额度检查，分组名称由作者复核 |
+| 0.4.3 | 预约回查与撤销辅助 | 识别首页预约、定位取消入口，本地归档不影响微信 |
+| 待排期 | Adapters · 多平台导出 | GitHub、Zola 先支持目录导出，再按资质接入其他社媒 |
 | 0.5 | AI assistance · 创作辅助 | 由作者选择模型，外发内容显式授权，原稿可恢复，生成内容有差异预览 |
 | 0.6 | Self-hosted · 自部署 | Axum、Web 和 Docker 示例，团队角色、备份恢复及迁移测试 |
 | 0.7 | MCP · Agent 工具 | 只读、草稿、发布分权，默认不提供正式发布工具 |

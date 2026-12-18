@@ -18,7 +18,7 @@ jobs:
           cargo test --locked --workspace
       - name: Check Chrome helper
         run: |
-          node --test tests/chrome/task.test.mjs
+          node --test tests/chrome/*.test.mjs
           node --input-type=module --check < extensions/wechat/popup.js
       - name: Follow the README
         run: |

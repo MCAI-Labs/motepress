@@ -1,6 +1,7 @@
 mod batch;
 mod preferences;
 mod profile;
+mod schedule;
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
 use motepress_core::{Article, check_id};
@@ -86,6 +87,9 @@ struct DraftArgs {
 
 #[derive(Subcommand)]
 enum Action {
+    /// Local WeChat scheduling plans. Never sends or cancels a remote post.
+    #[command(subcommand)]
+    Schedule(schedule::Command),
     /// Prepare a batch offline, or check and sync receipted drafts
     Batch(batch::Args),
     /// Prepare an inline WeChat draft. Offline unless --save, --sync-check or --review is specified.
@@ -158,6 +162,7 @@ fn read(workspace: &Path, input: &str) -> Result<Article> {
 fn main() -> Result<()> {
     let Cli { workspace, action } = Cli::parse();
     match action {
+        Action::Schedule(command) => schedule::run(&workspace, command)?,
         Action::Batch(args) => batch::run(&workspace, args)?,
         Action::Draft(mut args) => {
             let mut article = read(&workspace, &args.input)?;
