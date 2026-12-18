@@ -81,3 +81,7 @@ The server uses the verification workspace for schedules, jobs and reports. A se
 The default router stays read-only. An explicit private desk adds an editor and a same-origin JSON endpoint. The server locks the desk, checks the previous revision and commits immutable JSON records after their content-addressed assets. Restore appends a revision. The browser sends a complete draft on save. Only use trusted single-user machines.
 
 The editor calls the sibling CLI with fixed subcommands and an isolated Markdown bundle. Channel dry runs and activations use the CLI release digest. Local plans are verified in a temporary directory before extension handoff. Only an explicit private configuration enables the existing receipted draft sync flow. No service submits a schedule or starts a verification job. See the [Studio guide](../../apps/studio/README.md).
+
+### Native Desktop
+
+[Desktop](../../apps/desktop/README.md) and Web Studio share the read-only Rust projection in `crates/catalog`. The Slint window renders local Markdown blocks and embedded assets. Its only editable documents are independent Markdown copies. No HTTP listener, WeChat client or scheduler is required.

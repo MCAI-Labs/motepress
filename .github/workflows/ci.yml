@@ -5,7 +5,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -16,6 +16,16 @@ jobs:
           cargo fmt --all --check
           cargo clippy --locked --workspace --all-targets -- -D warnings
           cargo test --locked --workspace
+      - name: Exercise native Desktop on a synthetic article
+        run: |
+          cargo build --locked -p motepress -p motepress-desktop
+          demo="$RUNNER_TEMP/desktop-demo"
+          target/debug/motepress --workspace "$demo" import examples/paper-letter.md
+          target/debug/motepress --workspace "$demo" schedule plan examples/paper-letter.md --at '2099-01-06 20:00'
+          target/debug/motepress --workspace "$demo" verify schedule WX-001 --article examples/paper-letter.md --after 5m
+          timeout 90s xvfb-run -a -s "-screen 0 1440x960x24" target/debug/motepress-desktop --workspace "$demo" --verify-ui "$RUNNER_TEMP/desktop-ui"
+          test -s "$RUNNER_TEMP/desktop-ui/article-0.png"
+          grep -q "中文编辑验证" "$RUNNER_TEMP/desktop-ui/drafts/WX-001.md"
       - name: Check Chrome helper
         run: |
           node --test tests/chrome/*.test.mjs

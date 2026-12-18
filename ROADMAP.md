@@ -36,6 +36,7 @@ Each milestone has an acceptance test. The v0.2 adapter passed offline contract 
 | 0.7.6 | 排期 | 冲突检查、扩展任务和本人扫码交接 |
 | 0.7.7 | 渠道管理 | 微信、GitHub、Zola 本地差异审核与版本切换 |
 | 0.7.8 | 工作空间 | 偏好设置、启动锁和页面异常提醒 |
+| 0.7.9 | [Desktop 原型](apps/desktop/README.md) | Slint 独立窗口、深蓝橙色导航、封面列表、排期与验收、Markdown 双栏编辑、深浅色模式 |
 | 0.8 | AI assistance | 显式授权外发，差异预览和原稿恢复 |
 | 0.9 | 运营分析 | 独立展示阅读、发送和送达口径 |
 | 0.10 | MCP | 只读、草稿、发布分权 |

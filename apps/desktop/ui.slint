@@ -1,0 +1,239 @@
+import { ScrollView, TextEdit, Palette, AboutSlint } from "std-widgets.slint";
+
+export struct Story { id:string, title:string, cover:image, at:string, check:string, details:string, state:string, local:bool, review:bool }
+export struct Day { label:string, iso:string, booked:bool, today:bool }
+export struct Block { body:string, kind:int, picture:image, ratio:float }
+
+global Colors {
+    in-out property<bool> night;
+    out property<color> surface: night ? #18273b : #fff;
+    out property<color> paper: night ? #101c2c : #f4f6fa;
+    out property<color> ink: night ? #f7fafc : #122743;
+    out property<color> quiet: night ? #a9bed4 : #576d84;
+    out property<color> line: night ? #2d4056 : #e0e6ee;
+    out property<color> accent: night ? #ffad70 : #b5490a;
+}
+component Label inherits Text {
+    color: Colors.ink;
+    font-size: 15px;
+    vertical-alignment: center;
+    overflow: elide;
+}
+component Note inherits Label { color: Colors.quiet; font-size: 13px; }
+component Card inherits Rectangle {
+    background: Colors.surface;
+    border-radius: 15px;
+    border-color: Colors.line;
+    border-width: 1px;
+}
+component Action inherits Rectangle {
+    in property<string> caption;
+    in property<bool> active;
+    in property<bool> rail;
+    callback tap();
+    height: 42px;
+    border-radius: 9px;
+    background: active ? #ff9047 : rail ? (area.has-hover ? #253d58 : transparent) : (area.has-hover ? Colors.line : Colors.surface);
+    Label {
+        text: root.caption;
+        x: root.rail ? 16px : 0px;
+        width: parent.width - self.x;
+        horizontal-alignment: root.rail ? left : center;
+        font-weight: 600;
+        color: root.active ? #112238 : root.rail ? #c9d9ee : Colors.ink;
+    }
+    area := TouchArea { mouse-cursor: pointer; clicked => { root.tap(); } }
+}
+export component Desktop inherits Window {
+    title: "MotePress Desktop";
+    preferred-width: 1240px;
+    preferred-height: 800px;
+    min-width: 1100px;
+    min-height: 720px;
+    background: Colors.paper;
+    in-out property<int> page;
+    in-out property<bool> dark;
+    changed dark => {
+        Colors.night = root.dark;
+        Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light;
+    }
+    in property<[Story]> stories;
+    in property<[Day]> days;
+    in property<string> month;
+    in property<string> now;
+    in-out property<string> selected;
+    in property<string> agenda;
+    in property<int> current;
+    in-out property<string> markdown;
+    in property<[Block]> blocks;
+    in property<string> status;
+    callback choose(int);
+    callback shift(int);
+    callback pick(string);
+    callback edit(string);
+    callback refresh();
+    init => { Palette.color-scheme = ColorScheme.light; }
+    HorizontalLayout {
+        Rectangle {
+            width: 207px; background: #0d1e35;
+            VerticalLayout {
+                padding: 18px; padding-top: 34px; spacing: 8px;
+                HorizontalLayout {
+                    height: 46px; spacing: 10px;
+                    Rectangle {
+                        width: 42px; height: 42px; border-radius: 13px; background: #ff9047;
+                        Label { text:"M"; font-size: 26px; font-weight: 900; color: #102139; horizontal-alignment: center; }
+                    }
+                    VerticalLayout {
+                        Label { text:"MotePress"; font-size: 21px; color: white; font-weight: 800; }
+                        Label { text:"D E S K T O P"; color: #a4bad1; font-size: 11px; }
+                    }
+                }
+                Rectangle { height: 22px; }
+                for item[i] in ["01     发布日历", "02     文章编辑", "03     自动验收"]: Action {
+                    caption: item; active: root.page == i; rail: true;
+                    tap => { root.page = i; }
+                }
+                Rectangle { height: 20px; }
+                Note { text: "   本地文章   /   \{root.stories.length}"; color: #94abc8; height: 34px; }
+                ScrollView {
+                    horizontal-scrollbar-policy: always-off;
+                    VerticalLayout {
+                        width: parent.visible-width; alignment: start;
+                        for s[i] in root.stories: Action {
+                            rail: true; caption: (i == root.current && root.page == 1 ? "●    " : "·     ") + s.id;
+                            tap => { if s.local { root.choose(i); } }
+                        }
+                    }
+                }
+                Action { caption: root.dark ? "切换浅色模式" : "切换深色模式"; rail: true; tap => { root.dark = !root.dark; } }
+                Action { caption: "关于   /   v0.7.9"; rail: true; active: root.page == 3; tap => { root.page = 3; } }
+            }
+        }
+        VerticalLayout {
+            padding: 32px; spacing: 22px;
+            HorizontalLayout {
+                height: 68px; spacing: 14px;
+                VerticalLayout {
+                    Note { text:"MOTEPRESS    /    本地创作室"; color: Colors.accent; font-weight: 700; }
+                    Label {
+                        text: root.page == 0 ? "发布日历" : root.page == 2 ? "自动验收" : root.page == 3 ? "关于 MotePress" : root.stories[root.current].title;
+                        font-size: 26px; font-weight: 800;
+                    }
+                }
+                Note { text: "北京时间   " + root.now; width: 198px; }
+                Action { caption: "刷新状态"; width: 96px; tap => { root.refresh(); } }
+            }
+            if root.page == 0 || root.page == 2: HorizontalLayout {
+                spacing: 20px;
+                VerticalLayout {
+                    spacing: 13px;
+                    Label { text: root.page == 0 ? "文章排期    /    \{root.stories.length}" : "验收记录    /    \{root.stories.length}"; font-size: 18px; font-weight: 700; height: 30px; }
+                    ScrollView {
+                        horizontal-scrollbar-policy: always-off;
+                        VerticalLayout {
+                            width: parent.visible-width; spacing: 14px; alignment: start;
+                            for s[i] in root.stories: Card {
+                                height: 150px;
+                                border-color: hit.has-hover ? #ff9047 : Colors.line;
+                                HorizontalLayout {
+                                    padding: 17px; spacing: 17px;
+                                    Rectangle {
+                                        width: 36%; border-radius: 9px; clip: true; background: Colors.paper;
+                                        Image { width:100%; height:100%; source: s.cover; image-fit: contain; }
+                                    }
+                                    VerticalLayout {
+                                        spacing: 4px;
+                                        HorizontalLayout {
+                                            height: 24px;
+                                            Note { text:s.id; font-weight: 700; color: Colors.accent; }
+                                            Note { text: s.review ? "需核查" : s.state; horizontal-alignment: right; }
+                                        }
+                                        Label { text:s.title; font-size: 17px; font-weight: 700; wrap: word-wrap; }
+                                        Note { text: root.page == 0 ? s.at + "   ·   " + s.check : s.check + "   ·   " + s.details; height: 26px; }
+                                    }
+                                }
+                                hit := TouchArea { mouse-cursor: s.local ? pointer : default; clicked => { if s.local { root.choose(i); } } }
+                            }
+                        }
+                    }
+                }
+                if root.page == 0: Card {
+                    width: 342px;
+                    VerticalLayout {
+                        padding: 20px; spacing: 14px;
+                        HorizontalLayout {
+                            height: 42px;
+                            Label { text:root.month; font-size: 19px; font-weight: 700; }
+                            Action { width: 40px; caption: "‹"; tap => { root.shift(-1); } }
+                            Action { width: 40px; caption: "›"; tap => { root.shift(1); } }
+                        }
+                        HorizontalLayout {
+                            height: 22px;
+                            for weekday in ["一","二","三","四","五","六","日"]: Note { text:weekday; horizontal-alignment: center; }
+                        }
+                        Rectangle {
+                            height: 240px;
+                            for d[i] in root.days: Rectangle {
+                                x: mod(i,7) * self.width; y: floor(i / 7) * 40px;
+                                width: parent.width / 7; height: 39px;
+                                border-radius: 10px;
+                                background: d.iso == root.selected ? #ff9047 : over.has-hover ? Colors.paper : transparent;
+                                border-width: d.today ? 1px : 0px; border-color: #ff9047;
+                                Label { text: d.label; horizontal-alignment: center; color: d.iso == root.selected ? #122743 : Colors.ink; font-weight: d.booked ? 800 : 400; }
+                                if d.booked: Rectangle { width:5px; height:5px; y:30px; border-radius:3px; background:d.iso == root.selected ? #122743 : #f5782d; }
+                                over := TouchArea { enabled:d.label != ""; mouse-cursor:pointer; clicked => { root.pick(d.iso); } }
+                            }
+                        }
+                        Rectangle { height:1px; background:Colors.line; }
+                        Note { text:root.selected + "     /     当日安排"; height: 24px; color:Colors.accent; }
+                        ScrollView {
+                            horizontal-scrollbar-policy: always-off;
+                            Label { width:parent.visible-width; height:self.preferred-height; text:root.agenda; wrap:word-wrap; vertical-alignment:top; }
+                        }
+                    }
+                }
+            }
+            if root.page == 1 && root.stories[root.current].local: HorizontalLayout {
+                spacing:16px;
+                Card {
+                    VerticalLayout {
+                        padding:16px; spacing:12px;
+                        Label { text:"Markdown   /   本地副本"; font-weight:700; height:28px; }
+                        TextEdit {
+                            init => { self.focus(); }
+                            property<int> article-index: root.current;
+                            changed article-index => { self.set-selection-offsets(0,0); self.focus(); }
+                            text <=> root.markdown; font-size:16px; wrap:word-wrap;
+                            edited(value) => { root.edit(value); }
+                        }
+                    }
+                }
+                Card {
+                    VerticalLayout {
+                        padding:16px; spacing:12px;
+                        Label { text:"实时预览"; font-weight:700; height:28px; }
+                        ScrollView {
+                            horizontal-scrollbar-policy: always-off;
+                            VerticalLayout {
+                                width:parent.visible-width; padding:8px; spacing:17px; alignment:start;
+                                for b in root.blocks: Rectangle {
+                                    height: b.kind == 3 ? self.width * b.ratio : copy.preferred-height + 10px;
+                                    background: b.kind == 2 ? Colors.paper : transparent;
+                                    copy := Label {
+                                        width:parent.width; text:b.body; wrap:word-wrap; font-size:b.kind == 1 ? 20px : 16px;
+                                        font-weight:b.kind == 1 ? 700 : 400; color:b.kind == 2 ? Colors.accent : Colors.ink;
+                                    }
+                                    if b.kind == 3: Image { width:100%; height:100%; source:b.picture; image-fit:contain; }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if root.page == 1 && !root.stories[root.current].local: Label { text:"请选择有本地正文的文章"; }
+            if root.page == 3: AboutSlint {}
+            Note { text: root.status; height:22px; }
+        }
+    }
+}

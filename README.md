@@ -8,6 +8,8 @@
 
 For articles that already show the author under the WeChat title, run `cargo run --locked -- draft examples/paper-letter.md --native-author --avatar examples/diamond.png`. The portrait header keeps the brand and issue. Emphasis follows the reader’s text color. [Open the synthetic HTML preview](docs/previews/paper-letter.html).
 
+**v0.7.9** [Desktop prototype](apps/desktop/README.md) · Open a standalone Rust + Slint window for covers, a Beijing-time calendar, verification records and side-by-side Markdown editing. Changes stay in local copies. Web Studio remains available.
+
 **v0.7.8** [Studio editor](apps/studio/README.md) · Use `--desk` to edit local copies, recover versions, preview five themes, prepare a schedule handoff and review local channel changes. WeChat draft updates require separate configuration and confirmation.
 
 **v0.7.1** [Live read-only Studio](apps/studio/README.md) · Point `--workspace` at your verification directory, optionally use `--library` for local previews and `--chrome-home` on macOS for visible WeChat appointments. Visible dashboards refresh every 15 seconds.

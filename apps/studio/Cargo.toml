@@ -7,6 +7,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+motepress-catalog = { path = "../../crates/catalog" }
 anyhow.workspace = true
 axum = "0.8"
 leptos = { version = "0.8", default-features = false, features = ["ssr"] }
