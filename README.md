@@ -6,6 +6,8 @@
 
 ![Five MotePress themes rendering the same Rust lesson](docs/images/themes.png)
 
+**v0.2.2** adds a [local author profile](docs/platforms/wechat.md#paper-letter). Paper Letter puts a 48 px round portrait beside the byline. [Synthetic preview](docs/images/paper-letter.png).
+
 **v0.2.1** adds [WeChat draft review](docs/platforms/wechat.md). Try `cargo run --locked -- draft examples/wechat.md --creation-source ai --comments all` offline. Each preview includes a separate editorial checklist. Use `--save` for new drafts or `--review` for a receipt-backed read. Only `--review --apply-comments` changes an existing draft. No publishing or mass messaging.
 
 ## Try a first article

@@ -244,3 +244,36 @@ fn new_draft_comment_flags_are_verified_and_do_not_fork_receipts() {
         Comments::Fans
     );
 }
+
+#[test]
+fn portrait_replaces_only_the_native_author_line() {
+    let p = plan();
+    let payload = p
+        .payload("cover", &["https://mmbiz.qpic.cn/demo".into()])
+        .unwrap();
+    assert_eq!(payload["articles"][0]["author"], "示例作者");
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("demo.md");
+    fs::write(&file, include_str!("../../../examples/wechat.md")).unwrap();
+    let pic = include_bytes!("../../../examples/diamond.png");
+    fs::write(dir.path().join("diamond.png"), pic).unwrap();
+    let a = motepress_content::load(&file, None, None).unwrap();
+    let p = Plan::new(&a, "paper-letter", "", "", Some(pic)).unwrap();
+    let payload = p
+        .payload(
+            "cover",
+            &[
+                "https://mmbiz.qpic.cn/main".into(),
+                "https://mmbiz.qpic.cn/avatar".into(),
+            ],
+        )
+        .unwrap();
+    assert_eq!(payload["articles"][0]["author"], "");
+    let h = payload["articles"][0]["content"].as_str().unwrap();
+    assert!(h.contains("示例作者｜示例编辑部"));
+    assert!(h.find("/avatar").unwrap() < h.find("/main").unwrap());
+    let mut remote = json!({"news_item":payload["articles"]});
+    check(&remote, &payload).unwrap();
+    remote["news_item"][0]["author"] = json!("示例作者");
+    assert!(check(&remote, &payload).is_err());
+}

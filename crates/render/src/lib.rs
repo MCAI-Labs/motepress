@@ -11,6 +11,13 @@ fn esc(s: &str) -> String {
 }
 
 pub fn render(article: &Article, theme: &Theme) -> Result<String> {
+    render_with_portrait(article, theme, None)
+}
+pub fn render_with_portrait(
+    article: &Article,
+    theme: &Theme,
+    portrait: Option<(&str, &str)>,
+) -> Result<String> {
     let body = motepress_content::body_html(article)?;
     let m = &article.meta;
     let title = esc(&m.title);
@@ -34,9 +41,14 @@ pub fn render(article: &Article, theme: &Theme) -> Result<String> {
         wash,
         code,
         style,
+        portrait_header,
     } = theme;
     let css = include_str!("base.css");
-    let author = esc(&m.author);
+    let author = if let (true, Some((uri, bio))) = (*portrait_header, portrait) {
+        motepress_theme::byline(&m.author, &m.brand, bio, uri, accent, None)
+    } else {
+        format!("<div>{}</div>", esc(&m.author))
+    };
     let id = esc(&m.id);
     let tags = esc(&m.tags.join("　·　"));
     Ok(format!(
@@ -49,7 +61,7 @@ pub fn render(article: &Article, theme: &Theme) -> Result<String> {
 {css}
 {style}</style></head>
 <body><article>
-<header><small>{label}　/　{id}</small><h1>{title}</h1><div>{author}</div></header>
+<header><small>{label}　/　{id}</small><h1>{title}</h1>{author}</header>
 {cover}{body}
 <footer><small>{tags}</small><div>MotePress　/　{name}</div></footer>
 </article></body></html>"#

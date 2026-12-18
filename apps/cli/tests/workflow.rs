@@ -198,3 +198,47 @@ fn offline_editorial_checklist_and_remote_guards() {
     }
     assert!(!d.join(".motepress/wechat").exists());
 }
+
+#[test]
+fn portrait_is_local_scoped_and_precedes_the_body() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let config = root.join(".config/motepress");
+    fs::create_dir_all(&config).unwrap();
+    let pic = include_bytes!("../../../examples/diamond.png");
+    fs::write(config.join("avatar.jpg"), pic).unwrap();
+    fs::write(root.join("diamond.png"), pic).unwrap();
+    fs::write(
+        config.join("paper-letter.json"),
+        r#"{"brand":"示例编辑部","author":"示例作者","bio":"A & B <check>"}"#,
+    )
+    .unwrap();
+    let md = include_str!("../../../examples/wechat.md");
+    let render = |command: &str, theme: &str, article: &str| {
+        fs::write(root.join("demo.md"), article).unwrap();
+        let status = Command::new(env!("CARGO_BIN_EXE_motepress"))
+            .current_dir(root)
+            .env("HOME", root)
+            .args([command, "demo.md", "--theme", theme])
+            .output()
+            .unwrap();
+        assert!(status.status.success());
+        let suffix = if command == "draft" { "-wechat" } else { "" };
+        fs::read_to_string(root.join(format!(".motepress/previews/WX-DEMO-{theme}{suffix}.html")))
+            .unwrap()
+    };
+    for cmd in ["draft", "preview"] {
+        let h = render(cmd, "paper-letter", md);
+        assert_eq!(h.matches("border-radius:50%").count(), 1);
+        assert!(!h.contains("</h1><p>示例作者</p>"));
+        assert!(h.contains("A &amp; B &lt;check&gt;"));
+        assert!(h.find("示例作者｜示例编辑部").unwrap() < h.find("见字如面").unwrap());
+        for other in [
+            md.replace("示例作者", "同事"),
+            md.replace("示例编辑部", "其他品牌"),
+        ] {
+            assert!(!render(cmd, "paper-letter", &other).contains("A &amp; B"));
+        }
+        assert!(!render(cmd, "blue-lab", md).contains("A &amp; B"));
+    }
+}

@@ -1,3 +1,4 @@
+mod profile;
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
 use motepress_core::{Article, check_id};
@@ -152,22 +153,14 @@ fn main() -> Result<()> {
             if let Some(author) = author {
                 article.meta.author = author;
             }
-            let portrait = avatar
-                .map(|path| -> Result<_> {
-                    let info = fs::metadata(&path)?;
-                    ensure!(
-                        info.is_file() && info.len() <= 10 * 1024 * 1024,
-                        "invalid portrait or over 10 MiB"
-                    );
-                    Ok(fs::read(path)?)
-                })
-                .transpose()?;
-            let mut plan = motepress_wechat::Plan::new(
+            let (portrait, bio) = profile::resolve(&article, &theme, avatar.as_deref())?;
+            let mut plan = motepress_wechat::Plan::with_bio(
                 &article,
                 &theme,
                 &digest,
                 &source,
                 portrait.as_deref(),
+                &bio,
             )?;
             let path = workspace
                 .join("previews")
@@ -275,7 +268,7 @@ fn main() -> Result<()> {
         }
         Action::Validate { input, theme } => {
             let a = read(&workspace, &input)?;
-            let html = motepress_render::render(&a, &motepress_theme::find(&theme)?)?;
+            let html = profile::local(&a, &theme)?;
             println!(
                 "OK · {} · {} assets · {} bytes",
                 a.meta.id,
@@ -289,7 +282,7 @@ fn main() -> Result<()> {
             output,
         } => {
             let a = read(&workspace, &input)?;
-            let html = motepress_render::render(&a, &motepress_theme::find(&theme)?)?;
+            let html = profile::local(&a, &theme)?;
             let generated = output.is_none();
             let path = output.unwrap_or_else(|| {
                 workspace

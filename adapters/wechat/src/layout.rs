@@ -61,7 +61,13 @@ impl Picture {
             );
         }
     }
-    fn uri(&self) -> String {
+    pub fn portrait(bytes: &[u8]) -> Result<Self> {
+        Self::from_uri(
+            &format!("data:image/jpeg;base64,{}", STANDARD.encode(bytes)),
+            false,
+        )
+    }
+    pub fn uri(&self) -> String {
         format!("data:{};base64,{}", self.mime, STANDARD.encode(&self.data))
     }
 }
@@ -69,6 +75,7 @@ impl Picture {
 pub struct Plan {
     pub title: String,
     pub author: String,
+    portrait_header: bool,
     pub digest: String,
     pub source: String,
     pub cover: Picture,
@@ -91,6 +98,16 @@ impl Plan {
         digest: &str,
         source: &str,
         avatar: Option<&[u8]>,
+    ) -> Result<Self> {
+        Self::with_bio(a, theme, digest, source, avatar, "")
+    }
+    pub fn with_bio(
+        a: &Article,
+        theme: &str,
+        digest: &str,
+        source: &str,
+        avatar: Option<&[u8]>,
+        bio: &str,
     ) -> Result<Self> {
         let t = motepress_theme::find(theme)?;
         let m = &a.meta;
@@ -180,6 +197,13 @@ impl Plan {
             .replace("<code>",&format!(r#"<code style="font:15px monospace;color:{};overflow-wrap:anywhere">"#,t.accent))
             .replace("<pre>",&format!(r#"<pre style="background:{};color:white;padding:14px;white-space:pre-wrap">"#,t.code))
             .replace("<a href=",&format!(r#"<a style="color:{};overflow-wrap:anywhere" href="#,t.accent));
+        if paper {
+            body = body.replace(
+                "<table>",
+                r#"<table style="display:block;overflow-x:auto;max-width:100%">"#,
+            );
+        }
+        let mut header = None;
         let mut footer = String::new();
         let mut signature = String::new();
         if let Some((main, tail)) = body.rsplit_once("<!-- signature -->") {
@@ -188,15 +212,29 @@ impl Plan {
             body = main.to_owned();
         }
         if let Some(bytes) = avatar {
-            let picture = Picture::from_uri(
-                &format!("data:image/jpeg;base64,{}", STANDARD.encode(bytes)),
-                false,
-            )?;
-            footer = format!(
-                r#"<section style="text-align:center;border-top:1px solid #b89977;padding-top:22px"><img src="mp-image-slot-{}!" style="width:58px;height:58px;border-radius:50%" alt="{}"></section>"#,
-                images.len(),
-                escape(&m.author)
-            );
+            let picture = Picture::portrait(bytes)?;
+            if t.portrait_header {
+                ensure!(
+                    ![&m.author, &m.brand, bio]
+                        .iter()
+                        .any(|s| s.contains("mp-image-slot-")),
+                    "reserved image marker"
+                );
+                header = Some(motepress_theme::byline(
+                    &m.author,
+                    &m.brand,
+                    bio,
+                    &format!("mp-image-slot-{}!", images.len()),
+                    &t.accent,
+                    Some(&m.id),
+                ));
+            } else {
+                footer = format!(
+                    r#"<section style="text-align:center;border-top:1px solid #b89977;padding-top:22px"><img src="mp-image-slot-{}!" style="width:58px;height:58px;border-radius:50%" alt="{}"></section>"#,
+                    images.len(),
+                    escape(&m.author)
+                );
+            }
             images.push(picture);
         }
         let label = if paper {
@@ -209,17 +247,16 @@ impl Plan {
         } else {
             format!("{}　·　{label}", escape(&m.brand))
         };
+        let header=header.unwrap_or_else(||format!(r#"<section style="border-top:1px solid #b89977;text-align:center;padding:16px 0;color:{};font-size:13px;letter-spacing:1px">{label}　·　{}</section>"#,t.accent,escape(&m.id)));
         let html = format!(
-            r#"<section style="background:{};color:{};font-family:{font};font-size:17px;line-height:2;padding:22px 18px;overflow-wrap:anywhere"><section style="border-top:1px solid #b89977;text-align:center;padding:16px 0;color:{};font-size:13px;letter-spacing:1px">{label}　·　{}</section>{body}{footer}{signature}</section>"#,
-            t.paper,
-            t.ink,
-            t.accent,
-            escape(&m.id)
+            r#"<section style="background:{};color:{};font-family:{font};font-size:17px;line-height:2;padding:22px 18px;overflow-wrap:anywhere">{header}{body}{footer}{signature}</section>"#,
+            t.paper, t.ink
         );
         let plan = Self {
             comments: None,
             title: m.title.clone(),
             author: m.author.clone(),
+            portrait_header: t.portrait_header && avatar.is_some(),
             digest: digest.into(),
             source: source.into(),
             cover,
@@ -237,7 +274,7 @@ impl Plan {
             body.chars().count() < 20_000 && body.len() < 1_000_000,
             "WeChat HTML too long"
         );
-        let mut payload = json!({"articles":[{"article_type":"news","title":self.title,"author":self.author,"digest":self.digest,"content":body,"content_source_url":self.source,"thumb_media_id":thumb}]});
+        let mut payload = json!({"articles":[{"article_type":"news","title":self.title,"author":self.native_author(),"digest":self.digest,"content":body,"content_source_url":self.source,"thumb_media_id":thumb}]});
         if let Some(mode) = self.comments {
             mode.apply(&mut payload["articles"][0]);
         }
@@ -250,14 +287,25 @@ impl Plan {
         }
         body
     }
+    fn native_author(&self) -> &str {
+        if self.portrait_header {
+            ""
+        } else {
+            &self.author
+        }
+    }
     pub fn preview(&self) -> String {
+        let author = if self.portrait_header {
+            String::new()
+        } else {
+            format!("<p>{}</p>", escape(&self.author))
+        };
         let html = self.fill(&self.images.iter().map(Picture::uri).collect::<Vec<_>>());
         format!(
-            r#"<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:"><title>{}</title><body style="max-width:420px;margin:auto"><img style="width:100%" alt="封面预览" src="{}"><h1 style="font-size:22px">{}</h1><p>{}</p>{html}</body></html>"#,
+            r#"<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:"><title>{}</title><body style="max-width:420px;margin:auto"><img style="width:100%" alt="封面预览" src="{}"><h1 style="font-size:22px">{}</h1>{author}{html}</body></html>"#,
             escape(&self.title),
             self.cover.uri(),
-            escape(&self.title),
-            escape(&self.author)
+            escape(&self.title)
         )
     }
 }

@@ -126,7 +126,12 @@ fn check(remote: &Value, payload: &Value) -> Result<()> {
         "digest",
         "content_source_url",
     ] {
-        if want[key] != "" {
+        if key == "author" && want[key] == "" {
+            ensure!(
+                actual[key].is_null() || actual[key] == "",
+                "duplicate native author"
+            );
+        } else if want[key] != "" {
             ensure!(actual[key] == want[key], "draft present, {key} differs");
         }
     }

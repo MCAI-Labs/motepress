@@ -6,6 +6,8 @@
 
 ![同一篇 Rust 教程的五种实际排版](docs/images/themes.png)
 
+**v0.2.2** 支持[本机作者配置](docs/platforms/wechat.md#paper-letter)。「纸上来信」默认将 48 像素圆形头像放在正文顶部，右侧显示署名和简介。[查看示例](docs/images/paper-letter.png)。
+
 **v0.2.1** 新增[公众号草稿检查](docs/platforms/wechat.md)。运行 `cargo run --locked -- draft examples/wechat.md --creation-source ai --comments all` 离线生成「纸上来信」预览和发表前清单。`--save` 用于新稿，`--review` 凭回执只读核验，另加 `--apply-comments` 才会修改原稿留言权限。不发布、不群发。
 
 ## 五分钟试用

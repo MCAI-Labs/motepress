@@ -8,7 +8,7 @@ cargo run --locked -- draft examples/wechat.md --platform wechat --theme paper-l
 
 Open `.motepress/previews/WX-DEMO-paper-letter-wechat.html`. No credentials or network are used by the preview command. The preview shows the cover and title separately from the article body. Inspect the actual WeChat draft on a phone before any subsequent editorial decision.
 
-参考 [示例](../../examples/wechat.md) 填写 YAML，封面和正文使用稿件目录内的 JPEG 或 PNG。正文大图自动尝试转成小于 1 MB 的 JPEG，原件保持不变。可填写品牌 `brand`，用 `--author` 覆盖署名，`--digest` 设置摘要，`--source` 设置 HTTPS 原文地址，`--avatar` 添加本地署名头像。单独一段 `[[signature]]` 可将后文放在署名区之后。「纸上来信」有独立的章节与引语排版，其他主题在微信中共用简化布局。
+参考 [示例](../../examples/wechat.md) 填写 YAML，封面和正文使用稿件目录内的 JPEG 或 PNG。正文大图自动尝试转成小于 1 MB 的 JPEG，原件保持不变。可填写品牌 `brand`，用 `--author` 覆盖署名，`--digest` 设置摘要，`--source` 设置 HTTPS 原文地址，`--avatar` 指定本地头像，「纸上来信」默认在正文顶部显示。单独一段 `[[signature]]` 可将后文放在署名区之后。「纸上来信」有独立的章节与引语排版，其他主题在微信中共用简化布局。
 
 ## Save one draft · 保存一篇草稿
 
@@ -50,3 +50,13 @@ cargo run --locked -- draft article.md --theme paper-letter --review \
 ```
 
 只读核验会报告当前权限与目标的差异。需要实际修改时，在上述命令末尾加 `--apply-comments`。不会补建草稿、上传图片或自动重发。相同权限直接返回。更新接口需要重交文章，程序使用远端正文和封面，在原回执目录保存私有的 `before-comments-*.json`，写前再次检查文章，写后回读。请关闭其他编辑窗口以免并发覆盖，微信没有提供本流程可用的条件写入机制。若超时，移除 `--apply-comments` 先只读检查。备份含正文和临时链接，请勿公开。如需恢复，请对照备份在微信后台手动核对并恢复。
+
+## Paper Letter
+
+In v0.2.2, place a square JPEG at `~/.config/motepress/avatar.jpg` and this profile at `~/.config/motepress/paper-letter.json`. Use your own details. Both `author` and `brand` must match the article exactly and be nonempty. Only the paper-letter theme loads the default portrait. A draft's explicit `--avatar` takes precedence. Standalone previews embed the photo, so review them before sharing. With a portrait the native WeChat author field is blank to avoid duplication. Keep these files private.
+
+```json
+{"author":"示例作者","brand":"示例编辑部","bio":"技术随笔 · Coding notes"}
+```
+
+配置文件与头像放在本机用户目录，示例中的 author 和 brand 对应稿件 YAML。简介最多 80 个字符。运行 `motepress draft examples/wechat.md` 或 `motepress preview examples/wechat.md --theme paper-letter` 查看[示例效果](../images/paper-letter.png)。带头像时保留正文署名，微信原生作者字段留空，避免标题下重复显示。无头像时保留原生作者。没有匹配配置和显式头像时沿用文字署名。改名或移走配置文件可停用默认头像。旧稿不会因本机设置变更自动更新。署名内容或图片变化会改变草稿回执标识，操作旧稿前请保留当时的配置和对应版本。
