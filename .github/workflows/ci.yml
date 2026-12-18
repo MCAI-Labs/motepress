@@ -25,6 +25,10 @@ jobs:
           npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
           node tests/chrome/schedule-browser.mjs
           node tools/verify/test.mjs
+      - name: Exercise read-only Studio in Chrome
+        run: |
+          cargo build --locked -p motepress -p motepress-studio
+          node tests/chrome/studio-browser.mjs
       - name: Follow the README
         run: |
           cargo build --locked

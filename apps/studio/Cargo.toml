@@ -1,0 +1,26 @@
+[package]
+name = "motepress-studio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+axum = "0.8"
+leptos = { version = "0.8", default-features = false, features = ["ssr"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "macros"] }
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+time = {version="0.3",features=["parsing","macros"]}
+motepress-core.workspace = true
+
+motepress-theme.workspace = true
+motepress-render.workspace = true
+base64.workspace = true
+url = "2"
+[dev-dependencies]
+tempfile.workspace = true

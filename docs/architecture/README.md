@@ -67,3 +67,7 @@ The CLI owns the workspace lock and local plan lifecycle. The WeChat adapter com
 ### Local releases · v0.6.5
 
 The [channel CLI](../platforms/channels.md) loads one portable Article, reuses the WeChat Plan renderer, and derives two public variants from the same Markdown. The optional public supplement never flows into a WeChat draft. Repository and site configuration stay outside the portable snapshot. A per-article lock guards staging and promotion. SHA-256 indexes select immutable directories per channel. A single local HEAD switches all three together after review. A dry run computes the same indexes in memory. The read-only publication checker lives under a separate workspace path and does not consume channel releases.
+
+## Studio · v0.7.0
+
+[Studio](../../apps/studio/README.md) is a separate Axum binary. Each page load projects CLI files into a Leptos server-rendered view. Browser code handles local filtering, date navigation and dialogs. There is no separate database, credential lookup, scheduler, or API client. The CLI remains the writer. Media routes use an article ID and asset index. Preview documents run in a sandbox without scripts. Only open trusted local workspaces on a single-user machine. Loopback access does not authenticate other local processes.

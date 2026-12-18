@@ -8,6 +8,8 @@
 
 For articles that already show the author under the WeChat title, run `cargo run --locked -- draft examples/paper-letter.md --native-author --avatar examples/diamond.png`. The portrait header keeps the brand and issue. Emphasis follows the reader’s text color. [Open the synthetic HTML preview](docs/previews/paper-letter.html).
 
+**v0.7.0** [MotePress Studio](apps/studio/README.md) · Open your local schedule, previews, verification reports and channel exports with `cargo run --locked -p motepress-studio -- --workspace .motepress`. Read-only, loopback only.
+
 **v0.6.5** [Local channel exports](docs/platforms/channels.md) · Run `cargo run --locked -- build WX-001 --config examples/WX-001.channels.json --all` for private WeChat previews, a GitHub lesson and Zola content. Review file changes before switching local versions. No uploads or remote writes.
 
 **v0.5.4** [Post-publication checks](docs/platforms/wechat-verify.md) · Register a local check with `motepress verify schedule WX-001 --article examples/paper-letter.md --after 5m` after planning. Run `verify due` from a scheduler. Reports separate publication, delivery evidence and simulated mobile screenshots.
