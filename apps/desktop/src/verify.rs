@@ -1,5 +1,36 @@
 use super::*;
 use std::time::Duration;
+pub fn editions(state: &State, out: &Path) -> Result<()> {
+    for (id, doc) in &state.docs {
+        let mut d = doc.draft.clone();
+        for (i, (key, _)) in motepress_theme::THEMES.iter().enumerate() {
+            d.theme = i as i32;
+            let html = edition::generate(
+                &state.library,
+                id,
+                &d,
+                state.avatar.as_deref(),
+                [360, 390, 430][i % 3],
+                i % 2 == 1,
+                false,
+            )?;
+            fs::write(out.join(format!("{id}-{key}.html")), html)?;
+        }
+        if doc.cover.size().width > 0 && !d.author.is_empty() {
+            let html = edition::generate(
+                &state.library,
+                id,
+                &d,
+                state.avatar.as_deref(),
+                390,
+                false,
+                true,
+            )?;
+            fs::write(out.join(format!("{id}-wechat.html")), html)?;
+        }
+    }
+    Ok(())
+}
 fn capture(ui: &Desktop, root: &Path, tag: &str) -> Result<()> {
     let pixels = ui.window().take_snapshot()?;
     image::save_buffer(
@@ -15,19 +46,51 @@ fn step(ui: &Desktop, out: &Path, n: usize) -> Result<bool> {
     let stories = ui.get_stories();
     match n {
         0 => {
-            capture(ui, out, "calendar")?;
-            ui.invoke_shift(1);
+            capture(ui, out, "overview")?;
+            ui.set_page(0);
         }
         1 => {
+            capture(ui, out, "calendar")?;
+            ui.invoke_shift(1);
             ui.invoke_shift(-1);
             ui.set_page(2);
             ui.set_dark(true);
         }
         2 => {
             capture(ui, out, "checks")?;
+            ui.set_page(5);
+            ui.set_query(stories.row_data(0).unwrap().id);
+            ui.invoke_filter_rows();
+            ensure!(ui.get_matches().row_count() > 0, "search failed");
+            ui.set_query("".into());
+            ui.set_category(stories.row_data(0).unwrap().section);
+            ui.set_order("编号".into());
+            ui.invoke_filter_rows();
+            ensure!(
+                ui.get_matches()
+                    .iter()
+                    .all(|i| stories.row_data(i as usize).unwrap().section == ui.get_category()),
+                "category mismatch"
+            );
+            ui.set_category("全部栏目".into());
+            ui.set_order("排期优先".into());
+            ui.invoke_filter_rows();
         }
         _ => {
-            let i = (n - 3) / 3;
+            if n == 3 {
+                capture(ui, out, "library")?;
+                ui.set_page(8);
+                return Ok(false);
+            }
+            if n == 4 {
+                capture(ui, out, "templates")?;
+                ui.set_page(7);
+                return Ok(false);
+            }
+            if n == 5 {
+                capture(ui, out, "workspace")?;
+            }
+            let i = (n - 5) / 3;
             let Some(s) = stories.row_data(i) else {
                 ensure!(n < 120, "automatic refresh timed out");
                 if ui.get_revision() == 0 {
@@ -47,9 +110,37 @@ fn step(ui: &Desktop, out: &Path, n: usize) -> Result<bool> {
                     println!("refreshed {} | {} | {}", row.id, row.check, row.details);
                 }
                 capture(ui, out, "refreshed")?;
+                let count = stories.row_count();
+                let text = ui.get_markdown();
+                ui.invoke_create("COPY-TEST".into(), true);
+                ensure!(
+                    ui.get_stories().row_count() == count + 1 && ui.get_markdown() == text,
+                    "copy failed"
+                );
+                ui.invoke_create("AI-002-TEST".into(), false);
+                ensure!(
+                    ui.get_stories().row_count() == count + 2 && ui.get_markdown().is_empty(),
+                    "new failed"
+                );
+                ui.set_headline("测试新稿".into());
+                ui.set_author("示例作者".into());
+                ui.set_digest("演示".into());
+                ui.set_theme(3);
+                ui.set_source_url("https://example.org/".into());
+                ui.set_markdown("## 本地新稿".into());
+                ui.invoke_edit();
+                let reopened = Document::open(out, &out.join("drafts"), "AI-002-TEST", "", false)?;
+                ensure!(
+                    reopened.draft.theme == 3
+                        && reopened.draft.digest == "演示"
+                        && reopened.draft.url == "https://example.org/"
+                        && reopened.draft.title == "测试新稿"
+                        && reopened.draft.markdown == "## 本地新稿",
+                    "reopen failed"
+                );
                 return Ok(true);
             };
-            match n % 3 {
+            match (n - 5) % 3 {
                 0 => {
                     ensure!(s.local, "verification requires a local manuscript");
                     if !s.at.is_empty() {
@@ -61,6 +152,8 @@ fn step(ui: &Desktop, out: &Path, n: usize) -> Result<bool> {
                     }
                     ui.set_dark(i % 2 == 1);
                     ui.invoke_choose(i as i32);
+                    ui.set_fields(i == 1);
+                    ui.set_phone_dark(i == 1);
                 }
                 1 => {
                     ensure!(
@@ -78,7 +171,10 @@ fn step(ui: &Desktop, out: &Path, n: usize) -> Result<bool> {
                         .dispatch_event(slint::platform::WindowEvent::KeyReleased { text: input });
                     ensure!(ui.get_markdown() == text, "input did not reach editor");
                     ensure!(
-                        fs::read_to_string(out.join("drafts").join(format!("{}.md", s.id)))?
+                        serde_json::from_slice::<desk::Draft>(&fs::read(
+                            out.join("drafts").join(format!("{}.json", s.id))
+                        )?)?
+                        .markdown
                             == text,
                         "copy mismatch"
                     );

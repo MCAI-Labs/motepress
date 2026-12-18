@@ -31,9 +31,14 @@ jobs:
           target/debug/motepress --workspace "$demo" schedule plan examples/paper-letter.md --at '2099-01-06 20:00'
           target/debug/motepress --workspace "$demo" verify schedule WX-001 --article examples/paper-letter.md --after 5m
           timeout 90s xvfb-run -a -s "-screen 0 1440x960x24" target/debug/motepress-desktop --workspace "$demo" --verify-ui "$RUNNER_TEMP/desktop-ui"
+          for theme in blue-lab paper-letter terminal-night jade-minimal comic-story wechat; do
+            test -s "$RUNNER_TEMP/desktop-ui/WX-001-$theme.html"
+          done
+          test -s "$RUNNER_TEMP/desktop-ui/drafts/AI-002-TEST.json"
+          test -s "$RUNNER_TEMP/desktop-ui/templates.png"
           test -s "$RUNNER_TEMP/desktop-ui/refreshed.png"
           test -s "$RUNNER_TEMP/desktop-ui/article-0.png"
-          grep -q "中文编辑验证" "$RUNNER_TEMP/desktop-ui/drafts/WX-001.md"
+          grep -q "中文编辑验证" "$RUNNER_TEMP/desktop-ui/drafts/WX-001.json"
       - name: Check Chrome helper
         run: |
           node --test tests/chrome/*.test.mjs

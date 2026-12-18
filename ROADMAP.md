@@ -38,6 +38,9 @@ Each milestone has an acceptance test. The v0.2 adapter passed offline contract 
 | 0.7.8 | 工作空间 | 偏好设置、启动锁和页面异常提醒 |
 | 0.7.9 | [Desktop 原型](apps/desktop/README.md) | Slint 独立窗口、深蓝橙色导航、封面列表、排期与验收、Markdown 双栏编辑、深浅色模式 |
 | 0.8.0 | [Desktop 正式版](apps/desktop/README.md) | 工作区配置、后台刷新、异常提示和 macOS 应用图标 |
+| 0.8.1 | 桌面工作台 | 今日概览、最近排期、栏目与渠道筛选、独占副本目录和最近工作空间 |
+| 0.8.2 | 原生创作室 | 新建与复制、编号、元数据、Markdown 工具栏、自动保存和外部冲突保护 |
+| 0.8.3 | 模板中心 | 五套主题、手机宽度、深浅色、独立 HTML 导出与微信模拟 |
 | 后续 | AI assistance | 显式授权外发，差异预览和原稿恢复 |
 | 0.9 | 运营分析 | 独立展示阅读、发送和送达口径 |
 | 0.10 | MCP | 只读、草稿、发布分权 |

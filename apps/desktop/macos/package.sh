@@ -22,6 +22,8 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$icons" -o "$app/Contents/Resources/MotePress.icns"
 cp "$exe" "$app/Contents/MacOS/"
+swiftc -O apps/desktop/macos/preview.swift -o "$app/Contents/MacOS/MotePressPreview"
+codesign --force --sign - "$app/Contents/MacOS/MotePressPreview"
 python3 - "$app/Contents/Info.plist" "$version" <<'PY'
 import plistlib, sys
 with open(sys.argv[1], 'wb') as out:

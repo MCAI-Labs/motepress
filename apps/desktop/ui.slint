@@ -1,6 +1,6 @@
-import { ScrollView, TextEdit, Palette, AboutSlint } from "std-widgets.slint";
+import { ComboBox, LineEdit, ScrollView, TextEdit, Palette, AboutSlint } from "std-widgets.slint";
 
-export struct Story { id:string, title:string, cover:image, at:string, check:string, details:string, state:string, local:bool, review:bool }
+export struct Story { draft-title:string, next:string,channels:string,section:string, id:string, title:string, cover:image, at:string, check:string, details:string, state:string, local:bool, review:bool }
 export struct Day { label:string, iso:string, booked:bool, today:bool }
 export struct Block { body:string, kind:int, picture:image, ratio:float }
 
@@ -50,12 +50,12 @@ export component Desktop inherits Window {
     in property<bool> busy;
     in property<bool> stale;
     in property<int> revision;
-    preferred-width: 1240px;
-    preferred-height: 800px;
-    min-width: 1100px;
+    preferred-width: 1310px;
+    preferred-height: 830px;
+    min-width: 1180px;
     min-height: 720px;
     background: Colors.paper;
-    in-out property<int> page;
+    in-out property<int> page:4;
     in-out property<bool> dark;
     changed dark => {
         Colors.night = root.dark;
@@ -74,7 +74,37 @@ export component Desktop inherits Window {
     callback choose(int);
     callback shift(int);
     callback pick(string);
-    callback edit(string);
+    in-out property<string> headline;
+    in-out property<string> author;
+    in-out property<string> brand;
+    in-out property<string> digest;
+    in-out property<string> source-url;
+    in-out property<string> section;
+    in-out property<string> query;
+    in-out property<string> order:"排期优先";
+    in-out property<string> channel:"全部渠道";
+    in-out property<string> category:"全部栏目";
+    in-out property<string> filter:"全部状态";
+    in-out property<string> new-id;
+    in-out property<int> theme:1;
+    in-out property<int> phone-width:390;
+    in-out property<bool> fields;
+    in-out property<bool> phone-dark;
+    in-out property<bool> duplicate;
+    in property<string> stats;
+    in property<[int]> matches;
+    in property<[int]> upcoming;
+    in property<[int]> today;
+    in property<[string]> locations;
+    in property<[string]> recent;
+    in property<int> scheduled;
+    in property<int> warnings;
+    callback edit();
+    callback create(string,bool);
+    callback open-profile(int);
+    callback filter-rows();
+    callback export-html(int);
+    callback insert(string);
     callback refresh();
     init => { Palette.color-scheme = ColorScheme.light; }
     HorizontalLayout {
@@ -91,9 +121,9 @@ export component Desktop inherits Window {
                     }
                 }
                 Rectangle { height: 22px; }
-                for item[i] in ["01     发布日历", "02     文章编辑", "03     自动验收"]: Action {
-                    caption: item; active: root.page == i; rail: true;
-                    tap => { root.page = i; }
+                for item[i] in ["01     今日概览","02     文章库","03     创作室","04     模板中心","05     发布日历","06     自动验收","07     工作空间"]: Action {
+                    caption: item; active: root.page == [4,5,1,8,0,2,7][i]; rail: true;
+                    tap => { root.page = [4,5,1,8,0,2,7][i]; }
                 }
                 Rectangle { height: 20px; }
                 Note { text: "   本地文章   /   \{root.stories.length}"; color: #94abc8; height: 34px; }
@@ -108,17 +138,17 @@ export component Desktop inherits Window {
                     }
                 }
                 Action { caption: root.dark ? "切换浅色模式" : "切换深色模式"; rail: true; tap => { root.dark = !root.dark; } }
-                Action { caption: "关于   /   v0.8.0"; rail: true; active: root.page == 3; tap => { root.page = 3; } }
+                Action { caption: "关于   /   v0.8.3"; rail: true; active: root.page == 3; tap => { root.page = 3; } }
             }
         }
         VerticalLayout {
-            padding: 32px; spacing: 22px;
+            padding: 25px; spacing: 16px;
             HorizontalLayout {
                 height: 68px; spacing: 14px;
                 VerticalLayout {
                     Note { text:"MOTEPRESS    /    本地创作室    ·    北京时间"; color: Colors.accent; font-weight: 700; }
                     Label {
-                        text: root.page == 0 ? "发布日历" : root.page == 2 ? "自动验收" : root.page == 3 ? "关于 MotePress" : root.stories[root.current].title;
+                        text: root.page == 8 ? "模板中心" : root.page == 4 ? "今日概览" : root.page == 5 ? "文章库" : root.page == 6 ? "本地新稿" : root.page == 7 ? "工作空间" : root.page == 0 ? "发布日历" : root.page == 2 ? "自动验收" : root.page == 3 ? "关于 MotePress" : root.headline;
                         font-size: 26px; font-weight: 800;
                     }
                 }
@@ -127,6 +157,7 @@ export component Desktop inherits Window {
                     Note { text:root.stale ? "刷新异常 · 数据可能过期" : "本地工作区   /   每 5 秒刷新"; color: root.stale ? Colors.accent : Colors.quiet; }
                     Note { text:"上次读取   " + root.now; }
                 }
+                Action {caption:"＋ 新建文章";width:116px;active:true;tap=>{root.duplicate=false;root.page=6;}}
                 Action { caption: root.busy ? "读取中…" : "刷新状态"; width: 96px; tap => { root.refresh(); } }
             }
             if root.page == 0 || root.page == 2: HorizontalLayout {
@@ -199,37 +230,260 @@ export component Desktop inherits Window {
                     }
                 }
             }
-            if root.page == 1 && root.stories[root.current].local: HorizontalLayout {
+            if root.page == 8: VerticalLayout {
                 spacing:16px;
-                Card {
-                    VerticalLayout {
-                        padding:16px; spacing:12px;
-                        Label { text:"Markdown   /   本地副本"; font-weight:700; height:28px; }
-                        TextEdit {
-                            init => { self.focus(); }
-                            property<int> article-index: root.current;
-                            changed article-index => { self.set-selection-offsets(0,0); self.focus(); }
-                            text <=> root.markdown; font-size:16px; wrap:word-wrap;
-                            edited(value) => { root.edit(value); }
+                Note {text:"点击样式卡片应用到当前副本。手机预览使用实际 HTML，微信模拟固定使用纸上来信。";height:26px;}
+                HorizontalLayout {
+                    spacing:12px;height:310px;
+                    for name[i] in ["蓝橙实验室","纸上来信","终端夜读","青瓷留白","漫画分镜"]: Card {
+                        border-color:root.theme==i || cardhover.has-hover ? #ff9148 : Colors.line;
+                        border-width:2px;
+                        VerticalLayout {
+                            padding:11px;spacing:12px;
+                            sample:=Rectangle {
+                                background:[#ffffff,#fffaf1,#0c1827,#edf6f4,#fff3c8][i];
+                                border-radius:8px;
+                                property<color> tint:[#b7470d,#a04b32,#65e7ae,#09786f,#843708][i];
+                                VerticalLayout {
+                                    padding:12px;spacing:10px;
+                                    Label {text:["LAB NOTES","来  信","~/dev","STUDY","COMICS"][i];color:sample.tint;font-size:12px;font-weight:700;height:25px;}
+                                    Rectangle {height:i==4 ? 4px : 1px;background:sample.tint;}
+                                    Label {text:root.headline=="" ? "记录一次实验" : root.headline;wrap:word-wrap;font-size:17px;font-weight:700;color:i==2 ? white : #1b3244;}
+                                    for n in [1,2,3,4]: Rectangle {height:4px;background:i==2 ? #476078 : #cbd2da;border-radius:2px;}
+                                    Rectangle {height:15px;}
+                                }
+                            }
+                            Label {text:name;horizontal-alignment:center;font-weight:700;height:24px;}
+                            Note {text:root.theme==i ? "当前样式" : "应用";horizontal-alignment:center;height:22px;}
+                        }
+                        cardhover:=TouchArea {mouse-cursor:pointer;clicked=>{if root.stories[root.current].local {root.theme=i;root.edit();root.page=1;}}}
+                    }
+                }
+                Rectangle {}
+            }
+            if root.page == 4: VerticalLayout {
+                spacing: 18px;
+                HorizontalLayout {
+                    spacing: 14px; height: 108px;
+                    for metric[i] in ["文章总数","待发布","今日验收","需核查"]: Card {
+                        VerticalLayout {
+                            padding: 17px;
+                            Note { text:metric; }
+                            Label { text: [root.stories.length,root.scheduled,root.today.length,root.warnings][i]; font-size: 32px; font-weight:800; color:i == 1 ? Colors.accent : Colors.ink; }
                         }
                     }
                 }
-                Card {
-                    VerticalLayout {
-                        padding:16px; spacing:12px;
-                        Label { text:"实时预览"; font-weight:700; height:28px; }
-                        ScrollView {
-                            horizontal-scrollbar-policy: always-off;
-                            VerticalLayout {
-                                width:parent.visible-width; padding:8px; spacing:17px; alignment:start;
-                                for b in root.blocks: Rectangle {
-                                    height: b.kind == 3 ? self.width * b.ratio : copy.preferred-height + 10px;
-                                    background: b.kind == 2 ? Colors.paper : transparent;
-                                    copy := Label {
-                                        width:parent.width; text:b.body; wrap:word-wrap; font-size:b.kind == 1 ? 20px : 16px;
-                                        font-weight:b.kind == 1 ? 700 : 400; color:b.kind == 2 ? Colors.accent : Colors.ink;
+                HorizontalLayout {
+                    spacing:18px;
+                    Card {
+                        VerticalLayout {
+                            padding:20px;spacing:14px;
+                            HorizontalLayout {
+                                height:42px;
+                                Label {text:"最近排期";font-size:20px;font-weight:700;}
+                                Action {caption:"查看日历  →";width:110px;tap=>{root.page=0;}}
+                            }
+                            ScrollView {
+                                horizontal-scrollbar-policy:always-off;
+                                VerticalLayout {
+                                    width: parent.visible-width;spacing:12px;alignment:start;
+                                    for idx in root.upcoming: Rectangle {
+                                        height:86px;
+                                        background: touch.has-hover ? Colors.paper : transparent;
+                                        HorizontalLayout {
+                                            spacing:14px;
+                                            Image {source:root.stories[idx].cover;width:142px;image-fit:contain;}
+                                            VerticalLayout {
+                                                Note {text:root.stories[idx].at+"    /    "+root.stories[idx].id;color:Colors.accent;}
+                                                Label {text:root.stories[idx].title;font-weight:700;wrap:word-wrap;}
+                                            }
+                                        }
+                                        touch:=TouchArea {mouse-cursor:pointer;clicked=>{if root.stories[idx].local {root.choose(idx);}}}
                                     }
-                                    if b.kind == 3: Image { width:100%; height:100%; source:b.picture; image-fit:contain; }
+                                    if root.upcoming.length == 0: Note {text:"暂无后续排期";height:60px;}
+                                }
+                            }
+                        }
+                    }
+                    Card {
+                        width:300px;
+                        VerticalLayout {
+                            padding:20px;spacing:16px;
+                            Label {text:"今日验收";height:42px;font-size:20px;font-weight:700;}
+                            ScrollView {
+                                horizontal-scrollbar-policy:always-off;
+                                VerticalLayout {
+                                    width:parent.visible-width;spacing:10px;alignment:start;
+                                    for idx in root.today: Rectangle {
+                                        height:108px;background:Colors.paper;border-radius:10px;
+                                        VerticalLayout {
+                                            padding:12px;
+                                            Note {text:root.stories[idx].next;color:Colors.accent;}
+                                            Label {text:root.stories[idx].title;wrap:word-wrap;font-weight:600;}
+                                            Note {text:root.stories[idx].check;}
+                                        }
+                                    }
+                                    if root.today.length == 0: Note {text:"今天没有待执行的验收";height:50px;}
+                                }
+                            }
+                            Note {text:"仅显示本地计划和验收记录";height:24px;}
+                            Action {caption:"查看全部验收  →";tap=>{root.page=2;}}
+                        }
+                    }
+                }
+            }
+            if root.page == 5: VerticalLayout {
+                spacing:16px;
+                HorizontalLayout {
+                    height:42px;spacing:10px;
+                    LineEdit {placeholder-text:"搜索标题、编号、渠道或状态";text <=> root.query;edited(v)=>{root.filter-rows();}}
+                    ComboBox {width:120px;model:["全部渠道","微信","GitHub","Zola"];current-value <=> root.channel;selected(v)=>{root.filter-rows();}}
+                    ComboBox {width:120px;model:["全部栏目","AI","RS","ER","OS","BRAND","其他"];current-value <=> root.category;selected(v)=>{root.filter-rows();}}
+                    ComboBox {width:135px;model:["全部状态","已排期","未排期","等待验收","待核查"];current-value <=> root.filter;selected(v)=>{root.filter-rows();}}
+                    ComboBox {width:135px;model:["排期优先","时间倒序","编号","标题"];current-value <=> root.order;selected(v)=>{root.filter-rows();}}
+                }
+                Note {text:"共 \{root.matches.length} 篇    ·    点击文章编辑副本";height:23px;}
+                ScrollView {
+                    horizontal-scrollbar-policy:always-off;
+                    VerticalLayout {
+                        width:parent.visible-width;alignment:start;spacing:12px;
+                        for idx in root.matches: Card {
+                            height:110px;
+                            HorizontalLayout {
+                                padding:14px;spacing:16px;
+                                Image {source:root.stories[idx].cover;width:158px;image-fit:contain;}
+                                VerticalLayout {
+                                    Note {text:root.stories[idx].section + "    /    " +root.stories[idx].id;color:Colors.accent;}
+                                    Label {text:root.stories[idx].draft-title;font-weight:700;font-size:17px;}
+                                    Note {text:root.stories[idx].channels;}
+                                }
+                                VerticalLayout {
+                                    width:170px;
+                                    Label {text:root.stories[idx].state;}
+                                    Note {text:root.stories[idx].at;}
+                                }
+                            }
+                            TouchArea {mouse-cursor:pointer;clicked=>{if root.stories[idx].local {root.choose(idx);}}}
+                        }
+                        if root.matches.length == 0: Note {text:"没有匹配的文章，试试其他关键字或筛选条件。";height:90px;}
+                    }
+                }
+            }
+            if root.page == 6: Card {
+                VerticalLayout {
+                    padding:34px;spacing:18px;alignment:start;
+                    Label {text:root.duplicate ? "复制当前文章" : "创建本地文章";font-size:22px;font-weight:700;height:40px;}
+                    Note {text:"编号创建后固定，可使用中文、字母、数字、连字符和下划线。";height:24px;}
+                    LineEdit {height:44px;placeholder-text:"文章编号，例如 AI-002";text <=> root.new-id;accepted=>{root.create(root.new-id,root.duplicate);}}
+                    HorizontalLayout {
+                        spacing:12px;alignment:start;
+                        Action {caption:"创建并编辑";width:150px;active:true;tap=>{root.create(root.new-id,root.duplicate);}}
+                        Action {caption:"返回文章库";width:130px;tap=>{root.page=5;}}
+                    }
+                }
+            }
+            if root.page == 7: Card {
+                VerticalLayout {
+                    padding:24px;spacing:10px;
+                    for path[i] in root.locations: VerticalLayout {
+                        height:74px;
+                        Note {text:["排期与验收 · 只读","稿件与素材 · 只读","桌面副本 · 已独占锁定"][i];color:Colors.accent;}
+                        Label {text:path;wrap:word-wrap;}
+                    }
+                    Action {caption:"打开其他工作区配置…";active:true;tap=>{root.open-profile(-1);}}
+                    Note {text:"最近打开   /   选择配置后在独立窗口打开";height:28px;}
+                    ScrollView {
+                        horizontal-scrollbar-policy:always-off;
+                        VerticalLayout {
+                            width:parent.visible-width;alignment:start;
+                            for path[i] in root.recent: Action {caption:path;tap=>{root.open-profile(i);}}
+                        }
+                    }
+                }
+            }
+            if root.page == 1 && root.stories[root.current].local: VerticalLayout {
+                spacing:10px;
+                HorizontalLayout {
+                    height:42px;spacing:6px;
+                    Action {caption:"稿件信息";active:root.fields;tap=>{root.fields=!root.fields;}}
+                    Action {caption:"复制";tap=>{root.duplicate=true;root.page=6;}}
+                    ComboBox {width:142px;model:["蓝橙实验室","纸上来信","终端夜读","青瓷留白","漫画分镜"];current-index <=> root.theme;selected(v)=>{root.edit();}}
+                    ComboBox {width:92px;model:["360","390","430"];current-index:root.phone-width == 390 ? 1 : root.phone-width == 430 ? 2 : 0;selected(v)=>{root.phone-width=v.to-float();}}
+                    Action {caption:root.phone-dark ? "深色" : "浅色";tap=>{root.phone-dark=!root.phone-dark;}}
+                    Action {caption:"手机预览";active:true;tap=>{root.export-html(1);}}
+                    Action {caption:"微信模拟";tap=>{root.export-html(2);}}
+                    Action {caption:"导出 HTML";tap=>{root.export-html(0);}}
+                }
+                if root.fields: Card {
+                    height:148px;
+                    VerticalLayout {
+                        padding:12px;spacing:6px;
+                        HorizontalLayout {
+                            spacing:8px;
+                            Note {text:"标题";width:44px;}
+                            LineEdit {text <=> root.headline;placeholder-text:"标题";edited(v)=>{root.edit();}}
+                            LineEdit {width:128px;text <=> root.author;placeholder-text:"作者";edited(v)=>{root.edit();}}
+                            LineEdit {width:130px;text <=> root.brand;placeholder-text:"品牌";edited(v)=>{root.edit();}}
+                            ComboBox {width:116px;model:["AI","RS","ER","OS","BRAND","其他"];current-value <=> root.section;selected(v)=>{root.edit();}}
+                        }
+                        HorizontalLayout {
+                            spacing:8px;Note {text:"摘要";width:44px;}
+                            LineEdit {text <=> root.digest;placeholder-text:"微信摘要，最多 120 字";edited(v)=>{root.edit();}}
+                        }
+                        HorizontalLayout {
+                            spacing:8px;Note {text:"原文";width:44px;}
+                            LineEdit {text <=> root.source-url;placeholder-text:"https://";edited(v)=>{root.edit();}}
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing:14px;
+                    Card {
+                        VerticalLayout {
+                            padding:12px;spacing:8px;
+                            HorizontalLayout {
+                                height:42px;
+                                for label[i] in ["H2","B","引用","链接","代码"]: Action {
+                                    caption:label;tap=>{editor.focus();root.insert(["## ","**加粗**","> ","[文字](https://)","    "][i]);}
+                                }
+                                Action {caption:"撤销";tap=>{editor.focus();editor.undo();}}
+                                Action {caption:"重做";tap=>{editor.focus();editor.redo();}}
+                            }
+                            editor:=TextEdit {
+                                init => {self.focus();}
+                                property<string> article-id:root.stories[root.current].id;
+                                changed article-id => {self.set-selection-offsets(0,0);self.content-y=0px;self.focus();}
+                                text <=> root.markdown;font-size:16px;wrap:word-wrap;
+                                key-pressed(event)=>{
+                                    if event.modifiers.control && event.text=="s" { root.edit(); return accept; }
+                                    if event.modifiers.control && event.text=="b" { root.insert("**加粗**"); return accept; }
+                                    return reject;
+                                }
+                                edited(value)=>{root.edit();}
+                            }
+                            Note {text:root.stats;height:20px;}
+                        }
+                    }
+                    Card {
+                        width:root.phone-width * 1px + 12px;
+                        background:root.phone-dark ? #17202c : [#ffffff,#fffaf1,#0c1827,#ffffff,#fffef9][root.theme];
+                        VerticalLayout {
+                            padding:6px;spacing:4px;
+                            Label {text:"实时预览   /   "+["蓝橙实验室","纸上来信","终端夜读","青瓷留白","漫画分镜"][root.theme]+"   ·   \{root.phone-width} px";horizontal-alignment:center;height:35px;color:root.phone-dark || root.theme==2 ? #f5f7fc : #42586d;font-size:13px;}
+                            ScrollView {
+                                horizontal-scrollbar-policy:always-off;
+                                VerticalLayout {
+                                    width:parent.visible-width;padding:14px;spacing:12px;alignment:start;
+                                    for b in root.blocks: Rectangle {
+                                        height:b.kind == 3 ? self.width * b.ratio : copy.preferred-height + 10px;
+                                        background:b.kind == 2 ? (root.phone-dark ? #29394d : [#eff5fc,#f5eadc,#162639,#e7f5f1,#fff3c8][root.theme]) : transparent;
+                                        copy:=Label {
+                                            width:parent.width;text:b.body;wrap:word-wrap;font-size:b.kind == 1 ? 20px : 16px;
+                                            font-weight:b.kind == 1 ? 700 : 400;
+                                            color:root.phone-dark || root.theme==2 ? #f0f3fa : [#102b4c,#513a2b,#e7f1ff,#163b3b,#17191f][root.theme];
+                                        }
+                                        if b.kind == 3: Image {width:100%;height:100%;source:b.picture;image-fit:contain;}
+                                    }
                                 }
                             }
                         }

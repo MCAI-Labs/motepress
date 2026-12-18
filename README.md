@@ -8,6 +8,8 @@
 
 For articles that already show the author under the WeChat title, run `cargo run --locked -- draft examples/paper-letter.md --native-author --avatar examples/diamond.png`. The portrait header keeps the brand and issue. Emphasis follows the reader’s text color. [Open the synthetic HTML preview](docs/previews/paper-letter.html).
 
+**v0.8.3** [Desktop writing desk](apps/desktop/README.md) · Search your library, create or duplicate local drafts, edit metadata and Markdown, and export five offline editions. The macOS bundle includes a WebKit viewer for phone layouts and WeChat simulation.
+
 **v0.8.0** [Desktop](apps/desktop/README.md) · Open a live local workspace with a five-second background refresh, stale-data warnings and a native macOS icon. Markdown copies stay separate from Web Studio and verification jobs.
 
 **v0.7.9** [Desktop prototype](apps/desktop/README.md) · Open a standalone Rust + Slint window for covers, a Beijing-time calendar, verification records and side-by-side Markdown editing. Changes stay in local copies. Web Studio remains available.

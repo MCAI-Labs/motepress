@@ -11,9 +11,12 @@ use std::{
     rc::Rc,
 };
 mod calendar;
+mod desk;
+mod edition;
 mod live;
 mod preview;
 mod verify;
+mod workspace;
 slint::include_modules!();
 
 #[derive(Parser)]
@@ -38,6 +41,8 @@ struct Args {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Profile {
+    #[serde(default)]
+    avatar: Option<PathBuf>,
     workspace: PathBuf,
     library: PathBuf,
     drafts: PathBuf,
@@ -56,11 +61,14 @@ impl Profile {
 }
 
 struct Document {
-    markdown: String,
+    draft: desk::Draft,
+    stamp: Option<Vec<u8>>,
+    conflict: bool,
     pictures: preview::Pictures,
     cover: Image,
 }
 struct State {
+    avatar: Option<Vec<u8>>,
     workspace: PathBuf,
     library: PathBuf,
     drafts: PathBuf,
@@ -69,13 +77,6 @@ struct State {
 fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(items))
 }
-fn save(root: &Path, id: &str, text: &str) -> Result<()> {
-    let target = catalog::file(root, &format!("{id}.md"))?;
-    let mut tmp = tempfile::NamedTempFile::new_in(root)?;
-    tmp.write_all(text.as_bytes())?;
-    tmp.persist(target)?;
-    Ok(())
-}
 impl State {
     fn apply(&mut self, ui: &Desktop, data: catalog::Catalog) -> Result<()> {
         let initial = ui.get_now().is_empty();
@@ -83,40 +84,24 @@ impl State {
         let old = ui.get_stories().row_data(ui.get_current() as usize);
         for row in data.rows {
             if row.local && !self.docs.contains_key(&row.id) {
-                let a = catalog::article(&self.library, &row.id)?;
-                let pictures = a
-                    .assets
-                    .iter()
-                    .map(|(key, value)| Ok((key.clone(), preview::decode(value)?)))
-                    .collect::<Result<preview::Pictures>>()?;
-                let cover = a
-                    .meta
-                    .cover
-                    .as_ref()
-                    .and_then(|k| pictures.get(k))
-                    .cloned()
-                    .unwrap_or_default();
-                let path = catalog::file(&self.drafts, &format!("{}.md", row.id))?;
-                let markdown = if path.try_exists()? {
-                    fs::read_to_string(path)?
-                } else {
-                    a.markdown
-                };
-                self.docs.insert(
-                    row.id.clone(),
-                    Document {
-                        markdown,
-                        pictures,
-                        cover,
-                    },
-                );
+                let doc = Document::open(&self.library, &self.drafts, &row.id, &row.source, true)?;
+                self.docs.insert(row.id.clone(), doc);
             }
+            let doc = self.docs.get(&row.id);
+            let section = doc
+                .map(|d| d.draft.section.clone())
+                .unwrap_or_else(|| desk::section(&row.id).into());
+            let title = if row.at.is_empty() {
+                doc.map(|d| d.draft.title.clone()).unwrap_or(row.title)
+            } else {
+                row.title
+            };
             let details = format!(
                 "{}   ·   {} 次   ·   {}",
                 if row.next.is_empty() {
-                    row.checked
+                    &row.checked
                 } else {
-                    row.next
+                    &row.next
                 },
                 row.attempts,
                 row.delivery
@@ -128,7 +113,17 @@ impl State {
                     .map(|d| d.cover.clone())
                     .unwrap_or_default(),
                 id: row.id.into(),
-                title: row.title.into(),
+                title: title.as_str().into(),
+                section: section.into(),
+                channels: if row.channels.starts_with("本地版本") {
+                    format!("微信 · GitHub · Zola   /   {}", row.channels).into()
+                } else if !row.at.is_empty() {
+                    format!("微信排期   /   {}", row.channels).into()
+                } else {
+                    row.channels.into()
+                },
+                draft_title: doc.map(|d| d.draft.title.as_str()).unwrap_or(&title).into(),
+                next: row.next.into(),
                 at: row.at.into(),
                 state: row.state.into(),
                 check: row.check.into(),
@@ -137,6 +132,46 @@ impl State {
                 details: details.into(),
             });
         }
+        for (id, d) in &self.docs {
+            if !stories.iter().any(|s| s.id == id.as_str()) && d.stamp.is_some() {
+                stories.push(Story {
+                    id: id.as_str().into(),
+                    title: d.draft.title.as_str().into(),
+                    draft_title: d.draft.title.as_str().into(),
+                    section: d.draft.section.as_str().into(),
+                    cover: d.cover.clone(),
+                    state: "未排期".into(),
+                    check: "未配置".into(),
+                    local: true,
+                    ..Default::default()
+                });
+            }
+        }
+        let today = &data.now[..10];
+        ui.set_upcoming(model(
+            stories
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| s.state == "已排期")
+                .take(5)
+                .map(|(i, _)| i as i32)
+                .collect(),
+        ));
+        ui.set_today(model(
+            stories
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| s.next.starts_with(today))
+                .map(|(i, _)| i as i32)
+                .collect(),
+        ));
+        ui.set_scheduled(stories.iter().filter(|s| s.state == "已排期").count() as i32);
+        ui.set_warnings(
+            stories
+                .iter()
+                .filter(|s| s.review || s.state == "待核实")
+                .count() as i32,
+        );
         let idx = stories
             .iter()
             .position(|s| old.as_ref().is_some_and(|o| o.id == s.id))
@@ -155,6 +190,7 @@ impl State {
         let now = time::OffsetDateTime::now_utc().to_offset(time::macros::offset!(+8));
         ui.set_now(format!("{}:{:02}", data.now, now.second()).into());
         ui.set_stories(model(stories));
+        desk::filter(ui);
         let date = calendar::parse(&ui.get_selected())
             .or_else(|| calendar::parse(&data.now[..10]))
             .context("invalid clock")?;
@@ -187,25 +223,29 @@ impl State {
             .row_data(i)
             .and_then(|s| self.docs.get(s.id.as_str()))
         {
-            ui.set_markdown(doc.markdown.as_str().into());
-            ui.set_blocks(model(preview::render(&doc.markdown, &doc.pictures)));
+            let d = &doc.draft;
+            ui.set_headline(d.title.as_str().into());
+            ui.set_author(d.author.as_str().into());
+            ui.set_brand(d.brand.as_str().into());
+            ui.set_digest(d.digest.as_str().into());
+            ui.set_section(d.section.as_str().into());
+            ui.set_source_url(d.url.as_str().into());
+            ui.set_theme(d.theme);
+            ui.set_markdown(d.markdown.as_str().into());
+            ui.set_stats(desk::stats(&d.markdown).into());
+            ui.set_blocks(model(preview::render(&d.markdown, &doc.pictures)));
+            ui.set_status(
+                if doc.conflict {
+                    "副本冲突，未覆盖磁盘文件"
+                } else {
+                    "本地副本   ·   编辑不修改原文、排期或线上草稿"
+                }
+                .into(),
+            );
         } else {
             ui.set_markdown("".into());
             ui.set_blocks(ModelRc::default());
         }
-    }
-    fn edit(&mut self, ui: &Desktop, text: String) -> Result<()> {
-        let story = ui
-            .get_stories()
-            .row_data(ui.get_current() as usize)
-            .context("no selection")?;
-        let doc = self
-            .docs
-            .get_mut(story.id.as_str())
-            .context("missing document")?;
-        doc.markdown = text;
-        ui.set_blocks(model(preview::render(&doc.markdown, &doc.pictures)));
-        save(&self.drafts, &story.id, &doc.markdown)
     }
 }
 fn connect(ui: &Desktop, state: State) -> slint::Timer {
@@ -232,16 +272,57 @@ fn connect(ui: &Desktop, state: State) -> slint::Timer {
     });
     let weak = ui.as_weak();
     let data = state.clone();
-    ui.on_edit(move |value| {
+    ui.on_edit(move || {
         let ui = weak.unwrap();
         ui.set_status(
-            if data.borrow_mut().edit(&ui, value.to_string()).is_ok() {
-                "已保存本地副本    ·    原稿未修改"
+            if data.borrow_mut().update(&ui).is_ok() {
+                "副本已保存   ·   排期与原稿未修改"
             } else {
-                "保存失败，请复制正文后再退出"
+                "保存失败或外部冲突，请保留当前内容并检查副本目录的恢复文件"
             }
             .into(),
         );
+    });
+    let weak = ui.as_weak();
+    ui.on_filter_rows(move || desk::filter(&weak.unwrap()));
+    let weak = ui.as_weak();
+    let data = state.clone();
+    ui.on_create(move |id, copy| {
+        let ui = weak.unwrap();
+        if data.borrow_mut().create(&ui, id.as_str(), copy).is_err() {
+            ui.set_status("创建失败，请检查编号是否有效、重复或目录不可写".into());
+        } else {
+            ui.set_new_id("".into());
+        }
+    });
+    let weak = ui.as_weak();
+    let data = state.clone();
+    ui.on_export_html(move |mode| {
+        let ui = weak.unwrap();
+        ui.set_status(
+            match data.borrow().export(&ui, mode) {
+                Ok(p) => format!(
+                    "已导出至 exports / {}",
+                    p.file_name().unwrap().to_string_lossy()
+                ),
+                Err(err) => format!("预览失败 · {err}"),
+            }
+            .into(),
+        );
+    });
+    let weak = ui.as_weak();
+    ui.on_insert(move |snippet| {
+        let weak = weak.clone();
+        slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.window()
+                    .dispatch_event(slint::platform::WindowEvent::KeyPressed {
+                        text: snippet.clone(),
+                    });
+                ui.window()
+                    .dispatch_event(slint::platform::WindowEvent::KeyReleased { text: snippet });
+            }
+        });
     });
     live::watch(ui, state)
 }
@@ -294,8 +375,21 @@ fn main() -> Result<()> {
             .then(|| base.join("desktop.json"))
             .filter(|p| p.exists())
     });
-    let (workspace, library, default_drafts) = if let Some(path) = profile {
-        let p = Profile::read(&path)?;
+    let mut avatar = None;
+    let (workspace, library, default_drafts) = if let Some(path) = &profile {
+        let p = Profile::read(path)?;
+        if let Some(pic) = p.avatar {
+            ensure!(
+                pic.is_absolute() && pic.metadata()?.len() < 10_000_000,
+                "invalid portrait"
+            );
+            let bytes = fs::read(pic)?;
+            ensure!(
+                image::guess_format(&bytes)? == image::ImageFormat::Jpeg,
+                "use a JPEG portrait"
+            );
+            avatar = Some(bytes);
+        }
         (
             p.workspace.canonicalize()?,
             p.library.canonicalize()?,
@@ -327,28 +421,32 @@ fn main() -> Result<()> {
     check_output(&drafts, &workspace, &library)?;
     fs::create_dir_all(&drafts)?;
     let drafts = drafts.canonicalize()?;
+    let _lock = desk::lock(&drafts)?;
+    let mut docs = BTreeMap::new();
+    for item in fs::read_dir(&drafts)? {
+        let name = item?.file_name();
+        if let Some(id) = name.to_str().and_then(|v| v.strip_suffix(".json")) {
+            let doc = Document::open(&library, &drafts, id, "", false)?;
+            docs.insert(id.to_string(), doc);
+        }
+    }
     let mut state = State {
+        avatar,
         workspace,
         library,
         drafts,
-        docs: BTreeMap::new(),
+        docs,
     };
     let ui = Desktop::new()?;
+    workspace::configure(&ui, &state, profile.as_deref(), args.verify_ui.is_some())?;
     state.apply(&ui, catalog::load(&state.workspace, &state.library)?)?;
+    if let Some(output) = &args.verify_ui {
+        verify::editions(&state, output)?;
+    }
     let _refresh = connect(&ui, state);
     if let Some(output) = args.verify_ui {
         verify::exercise(&ui, output)
     } else {
         ui.run().map_err(Into::into)
     }
-}
-
-#[test]
-fn copy_round_trip() -> Result<()> {
-    let root = tempfile::tempdir()?;
-    save(root.path(), "DEMO", "旧稿")?;
-    save(root.path(), "DEMO", "新稿")?;
-    assert_eq!(fs::read_to_string(root.path().join("DEMO.md"))?, "新稿");
-    assert!(save(root.path(), "../escape", "bad").is_err());
-    Ok(())
 }
