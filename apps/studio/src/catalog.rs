@@ -81,7 +81,9 @@ pub struct Entry {
     pub channels: String,
     pub delivery: String,
     pub attempts: u64,
+    pub checked: String,
     pub review: bool,
+    pub booking: &'static str,
 }
 pub struct Catalog {
     pub rows: Vec<Entry>,
@@ -139,15 +141,15 @@ fn latest(root: &Path, id: &str) -> Result<Option<Value>> {
     );
     Ok(Some(report))
 }
-fn entry(root: &Path, id: String, now: &str) -> Result<Entry> {
+fn entry(root: &Path, library: &Path, id: String, now: &str) -> Result<Entry> {
     let plan_path = format!("schedules/{id}.schedule.json");
     let raw = if file(root, &plan_path)?.try_exists()? {
         json(root, &plan_path)?
     } else {
         Value::Null
     };
-    let a = if file(root, &format!("articles/{id}.json"))?.try_exists()? {
-        Some(article(root, &id)?)
+    let a = if file(library, &format!("articles/{id}.json"))?.try_exists()? {
+        Some(article(library, &id)?)
     } else {
         None
     };
@@ -177,7 +179,7 @@ fn entry(root: &Path, id: String, now: &str) -> Result<Entry> {
         a.meta.title != p.title || a.meta.brand != p.brand || a.meta.author != p.author
     });
     let mut review = mismatch;
-    let channels = channel_status(root, &id).unwrap_or_else(|_| {
+    let channels = channel_status(library, &id).unwrap_or_else(|_| {
         review = true;
         "文件异常".into()
     });
@@ -185,6 +187,7 @@ fn entry(root: &Path, id: String, now: &str) -> Result<Entry> {
     let mut delivery = "暂无送达数据".to_string();
     let mut next = String::new();
     let mut attempts = 0;
+    let mut checked = String::new();
     let mut state = if p.at.is_empty() {
         "未排期"
     } else if p.at.as_str() > now {
@@ -204,7 +207,7 @@ fn entry(root: &Path, id: String, now: &str) -> Result<Entry> {
             if !done {
                 next = clock(job["next"].as_i64().context("missing next")?);
                 ensure!(next.len() == 16, "invalid time");
-                check = if next.as_str() < now {
+                check = if next.as_str() <= now {
                     "已到检查时间"
                 } else if attempts == 0 {
                     "等待验收"
@@ -213,13 +216,18 @@ fn entry(root: &Path, id: String, now: &str) -> Result<Entry> {
                 }
                 .into();
             }
-            match latest(root, &id)? {
-                Some(r)
+            match latest(root, &id) {
+                Err(_) => {
+                    check = "报告读取失败".into();
+                    review = true;
+                }
+                Ok(Some(r))
                     if r["checked_at"]
                         .as_i64()
                         .map(clock)
-                        .is_some_and(|s| s >= p.at) =>
+                        .is_some_and(|s| s >= p.at && s.as_str() <= now) =>
                 {
+                    checked = clock(r["checked_at"].as_i64().context("missing timestamp")?);
                     if r["page"]["identity"] == true {
                         state = "已核对公开页";
                     }
@@ -247,6 +255,9 @@ fn entry(root: &Path, id: String, now: &str) -> Result<Entry> {
                 _ => {}
             }
         }
+    }
+    if !next.is_empty() && next.as_str() < now {
+        review = true;
     }
     if mismatch {
         check = "原稿信息不一致".into();
@@ -291,15 +302,18 @@ fn entry(root: &Path, id: String, now: &str) -> Result<Entry> {
         channels,
         delivery,
         attempts,
+        checked,
         review,
+        booking: "仅本地记录",
     })
 }
-pub fn load(root: &Path) -> Result<Catalog> {
+pub fn load(root: &Path, library: &Path) -> Result<Catalog> {
+    ensure!(root.is_dir() && library.is_dir(), "workspace unavailable");
     let now = clock(OffsetDateTime::now_utc().unix_timestamp());
     let mut ids = BTreeSet::new();
     let mut invalid = 0;
     for (dir, suffix) in [("articles", ".json"), ("schedules", ".schedule.json")] {
-        let path = file(root, dir)?;
+        let path = file(if dir == "articles" { library } else { root }, dir)?;
         if !path.try_exists()? {
             continue;
         }
@@ -317,7 +331,7 @@ pub fn load(root: &Path) -> Result<Catalog> {
     }
     let mut rows = vec![];
     for id in ids {
-        match entry(root, id, &now) {
+        match entry(root, library, id, &now) {
             Ok(row) => rows.push(row),
             Err(_) => invalid += 1,
         }
@@ -347,7 +361,7 @@ mod tests {
         fs::create_dir_all(&dir)?;
         let mut job = json!({"task":plan,"done":true,"attempts":1,"account":"private-alias"});
         fs::write(dir.join("job.json"), job.to_string())?;
-        let catalog = load(root)?;
+        let catalog = load(root, root)?;
         assert_eq!(catalog.rows[0].state, "待核实");
         assert!(catalog.rows[0].review);
         let html = crate::ui::render(catalog);
@@ -358,12 +372,12 @@ mod tests {
         fs::create_dir(&report)?;
         fs::write(report.join("report.json"),json!({"checked_at":1577837100,"id":"WX-001",
             "page":{"identity":true,"ok":true},"passed":false,"delivery":{"delivered":12,"failed":1}}).to_string())?;
-        let c = load(root)?;
+        let c = load(root, root)?;
         assert_eq!(c.rows[0].state, "已核对公开页");
         assert!(c.rows[0].review && c.rows[0].delivery.contains("失败 1"));
         job["task"]["title"] = json!("Different");
         fs::write(dir.join("job.json"), job.to_string())?;
-        assert_eq!(load(root)?.rows[0].check, "排期不一致");
+        assert_eq!(load(root, root)?.rows[0].check, "排期不一致");
         Ok(())
     }
 
@@ -374,7 +388,7 @@ mod tests {
         assert!(file(root, "articles/../x").is_err());
         fs::create_dir(root.join("articles"))?;
         fs::write(root.join("articles/invalid.json"), "{")?;
-        assert_eq!(load(root)?.invalid, 1);
+        assert_eq!(load(root, root)?.invalid, 1);
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink(root.join("articles"), root.join("previews"))?;

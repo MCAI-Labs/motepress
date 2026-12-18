@@ -27,6 +27,7 @@ Each milestone has an acceptance test. The v0.2 adapter passed offline contract 
 | 0.6.3 | 互链 | 微信原文指向网站，网站与教程互链，发表后可补微信链接 |
 | 0.6.4 | 差异检查 | 对比当前版本或本地镜像，报告增加、修改和移除 |
 | 0.6.5 | 本地增量与回滚 | 复用未变渠道，冲突和失效审核摘要停止切换 |
+| 0.7.1 | Studio 只读监控 | 自动刷新验收与预约信息，独立读取稿件库和已打开的微信首页 |
 | 0.7.0 | [Studio](apps/studio/README.md) | Axum + Leptos 本机只读工作台，展示排期、文章、验收、素材与三渠道版本 |
 | 0.8 | AI assistance | 显式授权外发，差异预览和原稿恢复 |
 | 0.9 | 运营分析 | 独立展示阅读、发送和送达口径 |

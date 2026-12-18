@@ -1,10 +1,10 @@
 "use strict";
 const $ = selector => document.querySelector(selector);
 const all = selector => Array.from(document.querySelectorAll(selector));
-const now = $("main").dataset.now;
-const today = now.slice(0,10);
-const stories = all(".story");
-const days = new Set(stories.map(s=>s.dataset.at.slice(0,10)));
+let now = $("main").dataset.now;
+let today = now.slice(0,10);
+let stories = all(".story");
+let days = new Set(stories.map(s=>s.dataset.at.slice(0,10)));
 const pad = n=>String(n).padStart(2,"0");
 const date = new Date(today+"T00:00:00");
 $("#date").textContent = date.toLocaleDateString("zh-CN",{year:"numeric",month:"long",day:"numeric",weekday:"long"});
@@ -62,36 +62,98 @@ function show(key){
   filter();
   if(changed)window.scrollTo(0,0);
 }
-for(const b of all("[data-go]"))b.onclick=()=>{
-  $("#only").checked=b.dataset.metric==="需复核";
-  if(b.dataset.go==="articles"){$("#search").value="";$("#filter").selectedIndex=0;}
-  show(b.dataset.go);
-};
-$("#filter").onchange=$("#only").onchange=$("#search").oninput=filter;
-for(const [name,step] of [["prev",-1],["next",1]])$("#"+name).onclick=()=>{
-  month.setMonth(month.getMonth()+step);selected="";drawCalendar();filter();
-};
-$("#today").onclick=()=>{month=new Date(date.getFullYear(),date.getMonth(),1);selected=today;show("calendar");};
-$("#clear-date").onclick=()=>{selected="";show("calendar");};
-$("#refresh").onclick=()=>location.reload();
+function bind(){
+  for(const b of all("[data-go]"))b.onclick=()=>{
+    $("#only").checked=b.dataset.metric==="需复核";
+    if(b.dataset.go==="articles"){$("#search").value="";$("#filter").selectedIndex=0;}
+    show(b.dataset.go);
+  };
+  $("#filter").onchange=$("#only").onchange=$("#search").oninput=filter;
+  for(const [name,step] of [["prev",-1],["next",1]])$("#"+name).onclick=()=>{
+    month.setMonth(month.getMonth()+step);selected="";drawCalendar();filter();
+  };
+  $("#today").onclick=()=>{month=new Date(date.getFullYear(),date.getMonth(),1);selected=today;show("calendar");};
+  $("#clear-date").onclick=()=>{selected="";show("calendar");};
+  $("#refresh").onclick=refresh;
+}
 const modal=$("#detail"),frame=$("iframe");
 function preview(){frame.src="/preview/"+encodeURIComponent(current)+"/"+$("#theme").value;}
 $("#theme").onchange=preview;
-for(const b of all("[data-open]"))b.onclick=()=>{
-  current=b.dataset.open;
-  for(const p of all("[data-info]")){
-    p.hidden=p.dataset.info!==current;
-    if(!p.hidden)$("#preview").hidden=p.dataset.local!=="true";
-  }
-  $("#theme").value="paper-letter";
-  if(!$("#preview").hidden)preview();
-  modal.showModal();
-};
+function bindRows(){
+  for(const b of all("[data-open]"))b.onclick=()=>{
+    current=b.dataset.open;
+    for(const p of all("[data-info]")){
+      p.hidden=p.dataset.info!==current;
+      if(!p.hidden)$("#preview").hidden=p.dataset.local!=="true";
+    }
+    $("#theme").value="paper-letter";
+    if(!$("#preview").hidden)preview();
+    modal.showModal();
+  };
+
+  for(const b of all("[data-image]"))b.onclick=()=>{
+    $("#photo img").src=b.dataset.image;
+    $("#photo").showModal();
+  };
+}
 modal.onclose=()=>frame.removeAttribute("src");
-for(const b of all("[data-image]"))b.onclick=()=>{
-  $("#photo img").src=b.dataset.image;
-  $("#photo").showModal();
-};
 for(const b of all("[data-close]"))b.onclick=()=>b.closest("dialog").close();
 for(const d of all("dialog"))d.onclick=e=>{if(e.target===d)d.close();};
-show("home");
+bind();bindRows();show("home");
+
+// Keep the current preview document, search, month and filters when evidence changes.
+function reconcile(doc) {
+  const main=doc.querySelector("main");
+  if(!main?.dataset.now || !doc.querySelector("#stories"))throw Error("missing workspace");
+  const control=document.activeElement.id;
+  const query=$("#search").value, state=$("#filter").value, review=$("#only").checked;
+  const scroll=window.scrollY;
+  const newDay=main.dataset.now.slice(0,10);
+  if(newDay!==today){
+    today=newDay;
+    date.setTime(new Date(today+"T00:00:00").getTime());
+    month=new Date(date.getFullYear(),date.getMonth(),1);
+    selected="";
+  }
+  now=main.dataset.now;
+  $("main").replaceWith(main);
+  $("#date").textContent=date.toLocaleDateString("zh-CN",{year:"numeric",month:"long",day:"numeric",weekday:"long"});
+  $("#search").value=query;
+  $("#filter").value=state;
+  $("#only").checked=review;
+  stories=all(".story");
+  days=new Set(stories.map(s=>s.dataset.at.slice(0,10)));
+  $("#detail .info").replaceWith(doc.querySelector("#detail .info"));
+  if(modal.open){
+    const active=all("[data-info]").find(p=>p.dataset.info===current);
+    if(active) active.hidden=false;
+    else modal.close();
+  }
+  bind();bindRows();show(page);
+  if(control && !modal.open)document.getElementById(control)?.focus({preventScroll:true});
+  window.scrollTo(0,scroll);
+}
+let busy=false, last="";
+async function refresh(){
+  if(busy)return;
+  busy=true;
+  try {
+    const r=await fetch("/",{cache:"no-store", signal:AbortSignal.timeout(12000)});
+    if(!r.ok)throw Error("unavailable");
+    const html=await r.text();
+    if(last!==html){
+      const template=document.createElement("template");
+      template.innerHTML=html;
+      reconcile(template.content);
+      last=html;
+    }
+    const stamp=$(".stamp");
+    stamp.textContent="只读更新 · "+new Date().toLocaleTimeString("zh-CN",{timeZone:"Asia/Shanghai",hour12:false});
+    stamp.classList.remove("stale");
+  }catch{
+    $(".stamp").textContent="读取失败 · 显示上次结果";
+    $(".stamp").classList.add("stale");
+  }finally{busy=false;}
+}
+setInterval(()=>{if(!document.hidden)refresh();},15000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)refresh();});

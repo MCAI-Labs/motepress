@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, rmSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -50,6 +50,20 @@ try {
     const night = page.frameLocator("iframe").locator("#night");
     await night.press("Space");
     assert.ok(await night.isChecked());
+    const jobFile = join(dir, "verification/WX-001/job.json");
+    const original = readFileSync(jobFile);
+    const job = JSON.parse(original);
+    job.task.title = "Conflict";
+    try {
+      writeFileSync(jobFile, JSON.stringify(job));
+      await page.evaluate(() => refresh());
+      assert.match(await page.locator("[data-info]:visible").innerText(), /排期不一致/);
+      assert.ok(await night.isChecked());
+    } finally {
+      writeFileSync(jobFile, original);
+    }
+    await page.evaluate(() => refresh());
+    assert.match(await page.locator("[data-info]:visible").innerText(), /等待验收/);
     await page.locator("#detail [data-close]").click();
     const go = key => page.locator(`nav [data-go=${key}]`).click();
     await go("calendar");
@@ -58,6 +72,9 @@ try {
     await go("articles");
     await page.fill("#search", "wx-001");
     assert.equal(await page.locator(".story:visible").count(), 1);
+    await page.locator("#refresh").click();
+    await page.waitForFunction(() => !busy);
+    assert.equal(await page.inputValue("#search"), "wx-001");
     await go("checks");
     await page.check("#only");
     assert.equal(await page.locator("[data-review]:visible").count(), 0);

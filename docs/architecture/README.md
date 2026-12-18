@@ -71,3 +71,7 @@ The [channel CLI](../platforms/channels.md) loads one portable Article, reuses t
 ## Studio · v0.7.0
 
 [Studio](../../apps/studio/README.md) is a separate Axum binary. Each page load projects CLI files into a Leptos server-rendered view. Browser code handles local filtering, date navigation and dialogs. There is no separate database, credential lookup, scheduler, or API client. The CLI remains the writer. Media routes use an article ID and asset index. Preview documents run in a sandbox without scripts. Only open trusted local workspaces on a single-user machine. Loopback access does not authenticate other local processes.
+
+### Live readback · v0.7.1
+
+The server uses the verification workspace for schedules, jobs and reports. A separate optional library supplies content only. Visible tabs request a fresh projection every 15 seconds, with one request in flight per tab. The optional macOS reader examines visible rows on existing WeChat home tabs through AppleScript. It never clicks, navigates, reads cookies, starts checks or sends messages. The browser receives a status label, never the raw account page. This is a view of the open tab, which can lag the platform.

@@ -1,4 +1,5 @@
 mod catalog;
+mod home;
 mod ui;
 use anyhow::{Result, ensure};
 use axum::{
@@ -18,11 +19,22 @@ use std::{path::PathBuf, sync::Arc};
 struct Args {
     #[arg(long, default_value = ".motepress")]
     workspace: PathBuf,
+    /// Optional separate article, preview and channel directory.
+    #[arg(long)]
+    library: Option<PathBuf>,
+    /// Read visible appointment rows from the open WeChat home tab on macOS.
+    #[arg(long)]
+    chrome_home: bool,
     /// Use 0 to let the OS choose a free port.
     #[arg(long, default_value_t = 7310)]
     port: u16,
 }
-type Root = Arc<PathBuf>;
+struct Sources {
+    live: PathBuf,
+    library: PathBuf,
+    chrome: bool,
+}
+type Root = Arc<Sources>;
 async fn guard(State(host): State<String>, req: Request, next: Next) -> Response {
     if req
         .headers()
@@ -52,23 +64,29 @@ async fn guard(State(host): State<String>, req: Request, next: Next) -> Response
     h.insert("content-security-policy",HeaderValue::from_static(if preview{
         "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"
     }else{
-        "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+        "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data:; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
     }));
     r
 }
 async fn index(State(root): State<Root>) -> Result<Html<String>, StatusCode> {
-    tokio::task::spawn_blocking(move || catalog::load(&root).map(ui::render).map(Html))
-        .await
-        .ok()
-        .and_then(Result::ok)
-        .ok_or(StatusCode::INTERNAL_SERVER_ERROR)
+    tokio::task::spawn_blocking(move || {
+        let mut data = catalog::load(&root.live, &root.library).ok()?;
+        if root.chrome {
+            home::read(&mut data);
+        }
+        Some(Html(ui::render(data)))
+    })
+    .await
+    .ok()
+    .flatten()
+    .ok_or(StatusCode::INTERNAL_SERVER_ERROR)
 }
 async fn picture(
     State(root): State<Root>,
     Path((id, n)): Path<(String, usize)>,
 ) -> Result<Response, StatusCode> {
     tokio::task::spawn_blocking(move || {
-        let a = catalog::article(&root, &id).ok()?;
+        let a = catalog::article(&root.library, &id).ok()?;
         let (prefix, data) = a.assets.values().nth(n)?.split_once(',')?;
         let mime = match prefix {
             "data:image/jpeg;base64" => "image/jpeg",
@@ -92,13 +110,13 @@ async fn preview(
         motepress_core::check_id(&id).ok()?;
         if theme == "paper-letter" {
             let name = format!("previews/{id}-paper-letter-wechat.mobile.html");
-            if catalog::file(&root, &name).ok()?.exists() {
-                return String::from_utf8(catalog::bytes(&root, &name).ok()?)
+            if catalog::file(&root.library, &name).ok()?.exists() {
+                return String::from_utf8(catalog::bytes(&root.library, &name).ok()?)
                     .ok()
                     .map(Html);
             }
         }
-        let mut a = catalog::article(&root, &id).ok()?;
+        let mut a = catalog::article(&root.library, &id).ok()?;
         let t = motepress_theme::find(&theme).ok()?;
         a.markdown = a
             .markdown
@@ -113,7 +131,7 @@ async fn preview(
     .flatten()
     .ok_or(StatusCode::NOT_FOUND)
 }
-fn app(root: PathBuf, host: String) -> Router {
+fn app(root: Sources, host: String) -> Router {
     Router::new()
         .route("/", get(index))
         .route("/asset/{id}/{n}", get(picture))
@@ -146,7 +164,21 @@ async fn main() -> Result<()> {
         args.workspace.is_dir(),
         "choose an existing workspace with --workspace"
     );
-    let root = args.workspace.canonicalize()?;
+    let live = args.workspace.canonicalize()?;
+    let library = args
+        .library
+        .unwrap_or_else(|| live.clone())
+        .canonicalize()?;
+    ensure!(library.is_dir(), "choose an existing article library");
+    ensure!(
+        !args.chrome_home || cfg!(target_os = "macos"),
+        "--chrome-home requires macOS"
+    );
+    let root = Sources {
+        live,
+        library,
+        chrome: args.chrome_home,
+    };
     let listener =
         tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, args.port)).await?;
     let host = listener.local_addr()?.to_string();

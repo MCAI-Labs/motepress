@@ -34,7 +34,7 @@ fn line(r: &Entry) -> impl IntoView + use<> {
     view! {
         <button class="story" data-open=r.id.clone() data-at=at data-state=r.state data-query=format!("{} {} {} {}",r.title,r.id,r.author,r.brand)>
         {cover(r)}
-        <span class="story-copy"><strong>{r.title.clone()}</strong><small>{r.id.clone()}" · "{r.author.clone()}</small></span>
+        <span class="story-copy"><strong>{r.title.clone()}</strong><small>{r.id.clone()}" · "{r.author.clone()}</small><small class="booking">{r.booking}" · "{r.check.clone()}</small></span>
         <span class="slot">{short}</span><span class="badge">{r.state}</span>{icon("next")}
         </button>
     }
@@ -51,10 +51,10 @@ fn panel(r: &Entry) -> impl IntoView + use<> {
           <small>{r.brand.clone()}" / "{r.id.clone()}</small><h2>{r.title.clone()}</h2>
           <dl><dt>"作者"</dt><dd>{r.author.clone()}</dd><dt>"计划发表"</dt><dd>{schedule}</dd>
           <dt>"计划通知"</dt><dd>{r.audience.clone()}</dd>
-          <dt>"素材"</dt><dd>{r.count}" 张（含封面）"</dd>
+          <dt>"微信首页"</dt><dd class="booking">{r.booking}</dd><dt>"素材"</dt><dd>{r.count}" 张（含封面）"</dd>
           <dt>"渠道输出"</dt><dd>{r.channels.clone()}</dd>
           <dt>"验收进度"</dt><dd>{r.check.clone()}" · 已检查 "{r.attempts}" 次"</dd>
-          <dt>"下次检查"</dt><dd>{r.next.clone()}</dd>
+          <dt>"最近报告"</dt><dd>{if r.checked.is_empty(){"暂无".to_owned()}else{r.checked.clone()}}</dd><dt>"下次检查"</dt><dd>{r.next.clone()}</dd>
           <dt>"送达记录"</dt><dd>{r.delivery.clone()}</dd></dl>
           {(!source.is_empty()).then(||view!{<a href=source target="_blank" rel="noopener noreferrer">"打开原文链接 ↗"</a>})}
           <p class="note">"预览来自本地工作空间。实际预约和送达情况请以微信记录为准。"</p>
@@ -114,7 +114,7 @@ fn dashboard(data: Catalog) -> impl IntoView + use<> {
      <main data-now=now.clone()>
        <header><div class="workspace"><b>"M"</b>{brand}</div><div class="tools"><span id="date"></span><button id="refresh" title="重新读取本地数据" aria-label="刷新">{icon("refresh")}</button></div></header>
        <div class="wrap">
-       <div class="heading"><h1 id="title">"今日概览"</h1><span class="stamp">"本地快照 · "{now[11..].to_string()}</span></div>
+       <div class="heading"><h1 id="title">"今日概览"</h1><span class="stamp">"只读更新 · "{now[11..].to_string()}</span></div>
        {(data.invalid>0).then(||view!{<p class="warn">{data.invalid}" 条本地记录无法读取，请核对文件格式或权限。"</p>})}
        <section class="metrics surface" data-pages="home">
        {[(rows.len(),"文章总数","articles"),(scheduled.len(),"待发表","calendar"),(checks,"待验收","checks"),(flagged,"需复核","checks")].into_iter().map(|(count,label,go)|view!{
@@ -143,7 +143,7 @@ fn dashboard(data: Catalog) -> impl IntoView + use<> {
        <section data-pages="checks" class="surface records">
         <div class="row"><h2>"发布后检查"</h2><label><input id="only" type="checkbox"/>" 只看需复核"</label></div>
         {rows.iter().map(|r|view!{<button class="record" data-review=r.review.to_string() data-open=r.id.clone()>
-          <span>{r.title.clone()}<small>{r.id.clone()}" · 已检查 "{r.attempts}" 次"</small></span>
+          <span>{r.title.clone()}<small>{r.id.clone()}" · 已检查 "{r.attempts}" 次"</small><small class="booking">{r.at.clone()}" "{r.booking}</small></span>
           <span>{r.check.clone()}<small>{r.next.clone()}</small></span><span>{r.delivery.clone()}</span>{icon("next")}</button>}).collect_view()}
         <p class="empty" id="no-checks" hidden>"没有符合条件的记录"</p>
        </section>
@@ -155,7 +155,7 @@ fn dashboard(data: Catalog) -> impl IntoView + use<> {
        <section data-pages="media" class="gallery">
        {rows.iter().flat_map(|r|(0..r.count).map(move|n|view!{<button data-image=format!("/asset/{}/{n}",r.id)><img loading="lazy" src=format!("/asset/{}/{n}",r.id) alt=r.id.clone()/><span>{r.id.clone()}" · "{if r.cover==Some(n){"封面".to_string()}else{format!("素材 {}",n+1)}}</span></button>})).collect_view()}
        </section>
-       <p class="note bottom">"排期来自本地计划，验收结果以已读取的报告为准。所有时间均为北京时间。"</p>
+       <p class="note bottom">"每 15 秒读取本地排期与验收报告。微信首页仅核对当前可见的标题、时间和通知，未显示不代表取消。所有时间均为北京时间。"</p>
        </div>
      </main>
      <dialog id="detail" aria-label="文章详情"><div class="dialogbar"><strong>"文章详情"</strong><button aria-label="关闭" data-close="">{icon("close")}</button></div>

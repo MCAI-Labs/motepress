@@ -1,6 +1,21 @@
-# MotePress Studio · v0.7.0
+# MotePress Studio · v0.7.1
 
 Read-only local dashboard for an existing MotePress workspace. Open the printed loopback URL. Stop with Ctrl+C. Times use UTC+8.
+
+## 真实工作空间
+
+在 macOS 上可同时指定验收目录与另一份本地稿件库。这里的路径仅为示例。
+
+```sh
+cargo run --locked -p motepress-studio -- --workspace ./verification-workspace --library ./editorial-workspace --chrome-home --port 0
+```
+
+- 排期、任务、检查次数、下次检查时间和报告只从 `--workspace` 下的 `schedules` 和 `verification` 读取。文章、图片、模板预览和渠道导出来自 `--library`，省略时使用同一工作空间。两个目录通过文章编号对应。
+- `--chrome-home` 默认关闭。启用时通过 macOS 自动化读取已打开的 Google Chrome 微信公众号后台首页。需允许当前终端控制 Chrome 且 Chrome 允许来自 Apple 事件的 JavaScript。只在可信环境使用。未读取到页面时，文件监控仍可使用。
+- 工作台不会打开或刷新微信页面。请在微信首页按需刷新并展开「显示全部」。页面可能过期，特别是跨天后的「今天」「明天」。相同账号、唯一标题、时间和通知匹配后显示已预约。受众范围来自计划。首页未显示、重复、时间或通知不符均不能作为取消依据。
+- 可见标签页每 15 秒重新读取，返回前台或点击刷新会立即读取。时间戳为工作台读取时间。失败时保留上次画面并提示。任务状态来自本机任务文件及报告，不探测调度器是否正在运行。关闭 Studio 不会停止验收。
+
+## 隔离示例
 
 从仓库根目录运行以下命令，用示例稿创建独立工作空间。已有工作空间可直接运行最后一条，替换目录即可。
 
