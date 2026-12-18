@@ -8,7 +8,10 @@ Each milestone has an acceptance test. The v0.2 adapter passed offline contract 
 | 0.2.0 ✅ | WeChat drafts · 公众号草稿 | 单账号安全凭据引用、授权核验、素材上传、回读与超时去重。已用授权账号验证建稿和回读，超时恢复在本地模拟验证，发布不在范围内 |
 | 0.2.1 ✅ | Draft review · 草稿检查 | 四栏目匹配、来源提示、原创核对、清单生成与单篇留言修改。已在原草稿回读验证留言权限 |
 | 0.2.2 ✅ | Paper Letter · 顶部署名 | 作者和品牌匹配时加载本机头像，微信与本地预览共用署名组件 |
-| 0.3 | Identities · 多品牌多账号 | 同名稿件在两工作空间独立，越权访问、跨账号复用和撤销授权测试通过 |
+| 0.3.0 | Draft updates · 原稿更新 | 核对回执、差异、备份、并发修改与回读，保留已有媒体 |
+| 0.3.1 | Preferences · 账号偏好 | 品牌、作者、账号校验，文章编号优先于栏目映射 |
+| 0.3.2 | Chrome helper · 浏览器助手 | 仅当前标签页，校验标题与本地任务，不常驻 |
+| 0.3.3 | Editorial assistance · 选填辅助 | [原创、转载、来源和合集](docs/platforms/wechat-sync.md)，协议和最终保存由作者确认 |
 | 0.4 | Adapters · 多平台导出 | GitHub、Zola 先支持目录导出，再按资质接入其他社媒 |
 | 0.5 | AI assistance · 创作辅助 | 由作者选择模型，外发内容显式授权，原稿可恢复，生成内容有差异预览 |
 | 0.6 | Self-hosted · 自部署 | Axum、Web 和 Docker 示例，团队角色、备份恢复及迁移测试 |

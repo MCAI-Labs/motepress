@@ -83,7 +83,7 @@ fn credential(account: &str, key: &str) -> Result<String> {
 
 #[cfg(not(target_os = "macos"))]
 fn credential(_: &str, _: &str) -> Result<String> {
-    bail!("live access requires macOS Keychain in v0.2")
+    bail!("live access requires macOS Keychain")
 }
 
 impl Wechat {

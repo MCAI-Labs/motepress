@@ -1,3 +1,4 @@
+mod preferences;
 mod profile;
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
@@ -37,6 +38,23 @@ struct DraftArgs {
     /// Optional local JPEG or PNG byline portrait
     #[arg(long)]
     avatar: Option<PathBuf>,
+    /// Account preferences JSON. Never grants write access.
+    #[arg(long)]
+    preferences: Option<PathBuf>,
+    /// Generate a local task for the Chrome helper
+    #[arg(long)]
+    handoff: bool,
+    /// Include an originality and quick-reprint review in this task
+    #[arg(long, requires = "handoff")]
+    original: bool,
+    #[arg(long, requires = "original")]
+    allow_reprint: bool,
+    /// Check an existing draft with its original media (no uploads)
+    #[arg(long,group="remote",requires_all=["account","expect_draft"])]
+    sync_check: bool,
+    /// Apply exactly the update reviewed by --sync-check
+    #[arg(long, requires = "sync_check")]
+    apply_revision: Option<String>,
     /// Local Keychain alias for live operations
     #[arg(long, requires = "remote")]
     account: Option<String>,
@@ -64,7 +82,7 @@ struct DraftArgs {
 
 #[derive(Subcommand)]
 enum Action {
-    /// Prepare an inline WeChat draft. Offline unless --save or --review is specified.
+    /// Prepare an inline WeChat draft. Offline unless --save, --sync-check or --review is specified.
     Draft(Box<DraftArgs>),
     /// List bundled themes
     Themes,
@@ -134,9 +152,15 @@ fn read(workspace: &Path, input: &str) -> Result<Article> {
 fn main() -> Result<()> {
     let Cli { workspace, action } = Cli::parse();
     match action {
-        Action::Draft(args) => {
+        Action::Draft(mut args) => {
+            let mut article = read(&workspace, &args.input)?;
+            preferences::load(&mut args, &article)?;
             let DraftArgs {
-                input,
+                sync_check,
+                apply_revision,
+                handoff,
+                original,
+                allow_reprint,
                 theme,
                 author,
                 digest,
@@ -153,7 +177,7 @@ fn main() -> Result<()> {
                 creation_source,
                 ..
             } = *args;
-            let mut article = read(&workspace, &input)?;
+
             if let Some(author) = author {
                 article.meta.author = author;
             }
@@ -208,6 +232,18 @@ fn main() -> Result<()> {
                 "human" => "人工创作，请核实文字及配图来源",
                 _ => "待作者确认文字、封面及插图的创作方式",
             };
+            if handoff {
+                ensure!(
+                    !article.meta.brand.trim().is_empty() && series != "待选择",
+                    "handoff requires brand and collection"
+                );
+                let task = serde_json::json!({"schema":1,"id":article.meta.id,"brand":article.meta.brand,"title":plan.title,"author":plan.author,"collection":series,"creation_source":creation_source,"original":original,"allow_reprint":allow_reprint});
+                save(
+                    &path.with_extension("task.json"),
+                    &serde_json::to_vec_pretty(&task)?,
+                    true,
+                )?;
+            }
             let checklist = path.with_extension("checklist.md");
             let report = |result: &str| {
                 format!(
@@ -222,7 +258,7 @@ fn main() -> Result<()> {
             };
             save(
                 &checklist,
-                report(if live || review {
+                report(if live || review || sync_check {
                     "远端核验尚未完成"
                 } else {
                     "离线预览，未查询微信"
@@ -230,10 +266,19 @@ fn main() -> Result<()> {
                 .as_bytes(),
                 true,
             )?;
-            if live || review {
+            if live || review || sync_check {
                 let alias = account.context("missing account")?;
                 let witness = expect_draft.context("missing witness")?;
-                let status = if review {
+                let status = if sync_check {
+                    plan.comments = mode;
+                    motepress_wechat::sync(
+                        &plan,
+                        &workspace,
+                        &alias,
+                        &witness,
+                        apply_revision.as_deref(),
+                    )?
+                } else if review {
                     let actual = motepress_wechat::review(
                         &plan,
                         &workspace,

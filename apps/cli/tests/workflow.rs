@@ -270,3 +270,63 @@ fn native_author_is_a_paper_letter_layout_option_only() {
     );
     assert!(!root.join(".motepress/wechat").exists());
 }
+
+#[test]
+fn chrome_handoff_is_minimal_and_bound_to_profile() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    fs::write(
+        d.join("demo.md"),
+        include_str!("../../../examples/wechat.md"),
+    )
+    .unwrap();
+    fs::write(
+        d.join("diamond.png"),
+        include_bytes!("../../../examples/diamond.png"),
+    )
+    .unwrap();
+    let config = d.join("prefs.json");
+    fs::write(&config,r#"{"account":"demo","brand":"示例编辑部","author":"示例作者","collections":{"WX":"默认","WX-DEMO":"专栏"}}"#).unwrap();
+    let args = [
+        "draft",
+        "demo.md",
+        "--preferences",
+        "prefs.json",
+        "--handoff",
+        "--original",
+        "--allow-reprint",
+        "--creation-source",
+        "ai",
+    ];
+    assert!(run(d, &args, true).contains("Offline"));
+    let task: serde_json::Value = serde_json::from_slice(
+        &fs::read(d.join(".motepress/previews/WX-DEMO-paper-letter-wechat.task.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(task["collection"], "专栏");
+    assert_eq!(task["allow_reprint"], true);
+    assert_eq!(task["creation_source"], "ai");
+    assert_eq!(task.as_object().unwrap().len(), 9);
+    assert!(task.get("account").is_none());
+    fs::write(
+        config,
+        r#"{"account":"demo","brand":"其他","author":"示例作者"}"#,
+    )
+    .unwrap();
+    run(d, &args, false);
+    run(d, &["draft", "demo.md", "--apply-revision", "wrong"], false);
+    run(
+        d,
+        &[
+            "draft",
+            "demo.md",
+            "--sync-check",
+            "--save",
+            "--account",
+            "a",
+            "--expect-draft",
+            "b",
+        ],
+        false,
+    );
+}

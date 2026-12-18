@@ -1,0 +1,170 @@
+//! Two-step updates to a single receipted draft, keeping its existing media.
+use super::*;
+use serde_json::json;
+
+pub fn sync(
+    plan: &Plan,
+    workspace: &Path,
+    account: &str,
+    witness: &str,
+    revision: Option<&str>,
+) -> Result<String> {
+    let (api, app) = Wechat::connect(account)?;
+    reconcile(&api, plan, workspace, &app, witness, revision)
+}
+
+fn article(mut response: Value) -> Result<Value> {
+    let items = response["news_item"]
+        .as_array_mut()
+        .context("invalid draft")?;
+    ensure!(items.len() == 1, "only single-article drafts are supported");
+    let mut item = items.pop().unwrap();
+    ensure!(
+        item["article_type"] == "news" && item["product_info"].is_null(),
+        "unsupported draft"
+    );
+    item.as_object_mut().unwrap().remove("url");
+    Ok(item)
+}
+
+fn confirmed(folder: &Path, id: &str, before: &Value, plan: &Plan) -> Result<Value> {
+    for file in fs::read_dir(folder)? {
+        let file = file?;
+        let name = file.file_name();
+        let Some(hash) = name.to_str().and_then(|s| s.strip_suffix(".json")) else {
+            continue;
+        };
+        if hash.len() != 64
+            || !hash.bytes().all(|b| b.is_ascii_hexdigit())
+            || !file.file_type()?.is_file()
+        {
+            continue;
+        }
+        let p = load_progress(&file.path())?;
+        if p.pending || p.id.as_deref() != Some(id) || p.urls.len() != plan.images.len() {
+            continue;
+        }
+        let Some(cover) = p
+            .cover
+            .filter(|v| !v.is_empty() && before["thumb_media_id"] == *v)
+        else {
+            continue;
+        };
+        let mut target = plan.payload(&cover, &p.urls)?["articles"][0].take();
+        let old = before["content"].as_str().context("missing content")?;
+        if summarize(old).1 != summarize(target["content"].as_str().unwrap()).1 {
+            continue;
+        }
+        for field in ["digest", "content_source_url"] {
+            if target[field] == "" {
+                target[field] = before[field].clone();
+            }
+        }
+        if let Some(info) = before.get("cover_info") {
+            target["cover_info"] = info.clone();
+        }
+        plan.comments
+            .unwrap_or(Comments::read(before)?)
+            .apply(&mut target);
+        return Ok(target);
+    }
+    bail!("no confirmed receipt matching the draft, cover and image sequence")
+}
+
+pub(super) fn reconcile(
+    api: &impl Api,
+    plan: &Plan,
+    workspace: &Path,
+    app: &str,
+    witness: &str,
+    revision: Option<&str>,
+) -> Result<String> {
+    let (_lock, path, _) = receipt(plan, workspace, app)?;
+    let folder = path.parent().unwrap();
+    let ids = inspect(api, witness, &plan.title)?;
+    ensure!(
+        ids.len() == 1 && !ids[0].is_empty(),
+        "missing or ambiguous draft"
+    );
+    let id = &ids[0];
+    let before = article(api.get(id)?)?;
+    ensure!(before["title"] == plan.title, "title changed");
+    let mut target = confirmed(folder, id, &before, plan)?;
+    // Preserve editor markup and links when only the portrait name is redundant.
+    let old_html = before["content"].as_str().unwrap();
+    let prefix = format!("{}｜", plan.author);
+    let old = summarize(old_html).0;
+    let new = summarize(target["content"].as_str().unwrap()).0;
+    let same_text = old == new;
+    let byline_only = old.strip_prefix(&prefix) == Some(&new);
+    if target["author"] == plan.author && byline_only {
+        let minimal = old_html.replacen(&prefix, "", 1);
+        if summarize(&minimal) == summarize(target["content"].as_str().unwrap()) {
+            ensure!(
+                minimal.chars().count() < 20000 && minimal.len() < 1_000_000,
+                "edited body exceeds WeChat limits"
+            );
+            target["content"] = json!(minimal);
+        }
+    }
+    let digest = Sha256::digest(serde_json::to_vec(&(app, id, &before, &target))?);
+    let stamp = format!("{digest:x}");
+    let changed: Vec<_> = target
+        .as_object()
+        .unwrap()
+        .keys()
+        .filter(|k| before[*k] != target[*k])
+        .map(String::as_str)
+        .collect();
+    let report = path.with_extension("diff.json");
+    let mut file = tempfile::NamedTempFile::new_in(folder)?;
+    file.write_all(&serde_json::to_vec_pretty(
+        &json!({"old":old,"new":new,"changed":changed,"old_html":before["content"],"new_html":target["content"]}),
+    )?)?;
+    file.persist(&report)?;
+    eprintln!("Private comparison: {}", report.display());
+    let summary = format!(
+        "{} · {} images · comments {} · text matches {} · byline only {byline_only} · changed [{}]",
+        plan.title,
+        plan.images.len(),
+        Comments::read(&before)?.label(),
+        same_text,
+        changed.join(", ")
+    );
+    if changed.is_empty() {
+        return Ok(format!("{summary} · already current"));
+    }
+    let Some(token) = revision else {
+        return Ok(format!("{summary} · read only · --apply-revision {stamp}"));
+    };
+    ensure!(token == stamp, "revision changed; repeat read-only check");
+    let mut backup = tempfile::Builder::new()
+        .prefix("before-sync-")
+        .suffix(".json")
+        .tempfile_in(folder)?;
+    let record = json!({"media_id":id,"news_item":[before]});
+    backup.write_all(&serde_json::to_vec(&record)?)?;
+    backup.as_file().sync_all()?;
+    let (_, saved) = backup.keep()?;
+    ensure!(
+        serde_json::from_slice::<Value>(&fs::read(&saved)?)? == record,
+        "backup mismatch"
+    );
+    eprintln!("Private backup: {}", saved.display());
+    ensure!(
+        article(api.get(id)?)? == before,
+        "draft changed before write"
+    );
+    api.update(&json!({"media_id":id,"index":0,"articles":target}))
+        .context("uncertain update, read back before retrying")?;
+    let after = api.get(id)?;
+    check(&after, &json!({"articles":[target]}))
+        .context("update sent; readback mismatch, inspect backup")?;
+    for field in ["cover_info", "show_cover_pic"] {
+        ensure!(
+            after["news_item"][0][field] == before[field],
+            "cover settings changed; inspect backup"
+        );
+    }
+    Ok(format!("{summary} · updated and verified"))
+}

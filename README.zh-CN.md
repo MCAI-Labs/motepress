@@ -8,6 +8,8 @@
 
 微信原创稿已在标题下显示作者时，运行 `cargo run --locked -- draft examples/paper-letter.md --native-author --avatar examples/diamond.png`。正文顶栏保留头像、品牌和期号，强调字跟随正文配色。[查看合成示例 HTML](docs/previews/paper-letter.html)。
 
+**v0.3.3** 新增[原稿同步、账号偏好和 Chrome 草稿助手](docs/platforms/wechat-sync.md)。运行 `cargo run --locked -- draft examples/wechat.md --preferences examples/wechat-preferences.json --handoff --creation-source ai` 离线生成任务。助手在微信编辑器内辅助选填，协议与保存由本人确认。
+
 **v0.2.2** 支持[本机作者配置](docs/platforms/wechat.md#paper-letter)。「纸上来信」默认将 48 像素圆形头像放在正文顶部，右侧显示署名和简介。[查看示例](docs/images/paper-letter.png)。
 
 **v0.2.1** 新增[公众号草稿检查](docs/platforms/wechat.md)。运行 `cargo run --locked -- draft examples/wechat.md --creation-source ai --comments all` 离线生成「纸上来信」预览和发表前清单。`--save` 用于新稿，`--review` 凭回执只读核验，另加 `--apply-comments` 才会修改原稿留言权限。不发布、不群发。

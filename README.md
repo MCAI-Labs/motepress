@@ -8,9 +8,11 @@
 
 For articles that already show the author under the WeChat title, run `cargo run --locked -- draft examples/paper-letter.md --native-author --avatar examples/diamond.png`. The portrait header keeps the brand and issue. Emphasis follows the reader’s text color. [Open the synthetic HTML preview](docs/previews/paper-letter.html).
 
+**v0.3.3** pairs [receipt-backed draft updates and a Chrome helper](docs/platforms/wechat-sync.md). Run `cargo run --locked -- draft examples/wechat.md --preferences examples/wechat-preferences.json --handoff --creation-source ai` to prepare a local task. The helper works inside the visible editor. Review agreements and save in WeChat.
+
 **v0.2.2** adds a [local author profile](docs/platforms/wechat.md#paper-letter). Paper Letter puts a 48 px round portrait beside the byline. [Synthetic preview](docs/images/paper-letter.png).
 
-**v0.2.1** adds [WeChat draft review](docs/platforms/wechat.md). Try `cargo run --locked -- draft examples/wechat.md --creation-source ai --comments all` offline. Each preview includes a separate editorial checklist. Use `--save` for new drafts or `--review` for a receipt-backed read. Only `--review --apply-comments` changes an existing draft. No publishing or mass messaging.
+**v0.2.1** adds [WeChat draft review](docs/platforms/wechat.md). Try `cargo run --locked -- draft examples/wechat.md --creation-source ai --comments all` offline. Each preview includes a separate editorial checklist. Use `--save` for new drafts or `--review` for a receipt-backed read. Use `--review --apply-comments` for comment-only updates. No publishing or mass messaging.
 
 ## Try a first article
 

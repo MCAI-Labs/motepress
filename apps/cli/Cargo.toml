@@ -16,3 +16,4 @@ motepress-theme.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 motepress-wechat.workspace = true
+serde.workspace = true

@@ -2,6 +2,7 @@
 mod api;
 mod layout;
 mod review;
+mod sync;
 use anyhow::{Context, Result, bail, ensure};
 use api::{Api, Wechat};
 pub use layout::{Byline, Picture, Plan};
@@ -15,6 +16,7 @@ use std::{
     io::Write,
     path::Path,
 };
+pub use sync::sync;
 
 #[derive(Serialize, Deserialize, Default)]
 struct Progress {

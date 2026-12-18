@@ -321,3 +321,77 @@ fn native_author_keeps_brand_and_signoff_and_verifies_old_receipt() {
         (1, 0, 2)
     );
 }
+
+#[test]
+fn sync_is_bound_to_receipt_and_both_revisions() {
+    let mut p = plan();
+    p.comments = Some(Comments::All);
+    let m = Mock::default();
+    let d = tempfile::tempdir().unwrap();
+    execute(&m, &p, d.path(), "app", "已知草稿").unwrap();
+    let check = |plan: &Plan, stamp: Option<&str>| {
+        sync::reconcile(&m, plan, d.path(), "app", "已知草稿", stamp)
+    };
+    assert!(check(&p, None).unwrap().contains("already current"));
+    m.remote.borrow_mut()["news_item"][0]["content"] = json!(format!(
+        "old{}",
+        m.remote.borrow()["news_item"][0]["content"]
+            .as_str()
+            .unwrap()
+    ));
+    let report = check(&p, None).unwrap();
+    let stamp = report.split_whitespace().last().unwrap();
+    assert_eq!(m.updates.get(), 0);
+    assert!(sync::reconcile(&m, &p, d.path(), "other", "已知草稿", Some(stamp)).is_err());
+    p.source = "https://example.com/new".into();
+    assert!(check(&p, Some(stamp)).is_err());
+    p.source = "https://example.com/".into();
+    m.edit.set(true);
+    assert!(check(&p, Some(stamp)).is_err());
+    m.edit.set(false);
+    assert_eq!(m.updates.get(), 0);
+    check(&p, Some(stamp)).unwrap();
+    assert!(check(&p, None).unwrap().contains("already current"));
+    assert_eq!((m.updates.get(), m.saves.get(), m.uploads.get()), (1, 1, 2));
+    m.remote.borrow_mut()["news_item"][0]["thumb_media_id"] = json!("other");
+    assert!(check(&p, None).is_err());
+}
+
+#[test]
+fn sync_readback_recovers_lost_response_without_repeat_write() {
+    let mut p = plan();
+    p.comments = Some(Comments::Fans);
+    let m = Mock::default();
+    let d = tempfile::tempdir().unwrap();
+    execute(&m, &p, d.path(), "app", "已知草稿").unwrap();
+    p.digest = "新的摘要".into();
+    let check = |stamp: Option<&str>| sync::reconcile(&m, &p, d.path(), "app", "已知草稿", stamp);
+    let report = check(None).unwrap();
+    m.lost_response.set(true);
+    assert!(check(report.split_whitespace().last()).is_err());
+    assert!(check(None).unwrap().contains("already current"));
+    assert_eq!(m.updates.get(), 1);
+}
+
+#[test]
+fn sync_preserves_editor_markup_when_deduplicating_author() {
+    let mut p = plan();
+    p.comments = Some(Comments::All);
+    let m = Mock::default();
+    let dir = tempfile::tempdir().unwrap();
+    execute(&m, &p, dir.path(), "app", "已知草稿").unwrap();
+    let html = format!(
+        "<section class='editor'>{}</section>",
+        m.remote.borrow()["news_item"][0]["content"]
+            .as_str()
+            .unwrap()
+    );
+    m.remote.borrow_mut()["news_item"][0]["content"] = json!(format!("{}｜{html}", p.author));
+    let run =
+        |revision: Option<&str>| sync::reconcile(&m, &p, dir.path(), "app", "已知草稿", revision);
+    let report = run(None).unwrap();
+    assert!(report.contains("byline only true"));
+    run(report.split_whitespace().last()).unwrap();
+    assert_eq!(m.remote.borrow()["news_item"][0]["content"], html);
+    assert_eq!(m.updates.get(), 1);
+}

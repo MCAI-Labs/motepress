@@ -1,0 +1,11 @@
+{
+  "account": "demo",
+  "brand": "示例编辑部",
+  "author": "示例作者",
+  "native_author": true,
+  "comments": "all",
+  "collections": {
+    "WX": "编辑部手记",
+    "WX-DEMO": "读者来信"
+  }
+}

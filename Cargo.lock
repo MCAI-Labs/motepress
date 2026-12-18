@@ -943,7 +943,7 @@ dependencies = [
 
 [[package]]
 name = "motepress"
-version = "0.2.2"
+version = "0.3.3"
 dependencies = [
  "anyhow",
  "clap",
@@ -952,13 +952,14 @@ dependencies = [
  "motepress-render",
  "motepress-theme",
  "motepress-wechat",
+ "serde",
  "serde_json",
  "tempfile",
 ]
 
 [[package]]
 name = "motepress-content"
-version = "0.2.2"
+version = "0.3.3"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -969,7 +970,7 @@ dependencies = [
 
 [[package]]
 name = "motepress-core"
-version = "0.2.2"
+version = "0.3.3"
 dependencies = [
  "anyhow",
  "serde",
@@ -977,7 +978,7 @@ dependencies = [
 
 [[package]]
 name = "motepress-render"
-version = "0.2.2"
+version = "0.3.3"
 dependencies = [
  "anyhow",
  "motepress-content",
@@ -987,7 +988,7 @@ dependencies = [
 
 [[package]]
 name = "motepress-theme"
-version = "0.2.2"
+version = "0.3.3"
 dependencies = [
  "anyhow",
  "serde",
@@ -996,7 +997,7 @@ dependencies = [
 
 [[package]]
 name = "motepress-wechat"
-version = "0.2.2"
+version = "0.3.3"
 dependencies = [
  "anyhow",
  "base64 0.22.1",

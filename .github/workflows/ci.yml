@@ -16,6 +16,10 @@ jobs:
           cargo fmt --all --check
           cargo clippy --locked --workspace --all-targets -- -D warnings
           cargo test --locked --workspace
+      - name: Check Chrome helper
+        run: |
+          node --test tests/chrome/task.test.mjs
+          node --input-type=module --check < extensions/wechat/popup.js
       - name: Follow the README
         run: |
           cargo build --locked
