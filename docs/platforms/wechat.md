@@ -53,6 +53,16 @@ cargo run --locked -- draft article.md --theme paper-letter --review \
 
 ## Paper Letter
 
+Use `--native-author` when WeChat displays the author below the title. The draft keeps its native author field. The inline header shows the brand, issue and optional portrait and bio. A handwritten closing stays in the article. Originality declarations remain in the WeChat editor. The preview simulates a dark palette locally. In WeChat the emphasis inherits the surrounding text color so the reader controls contrast.
+
+```sh
+cargo run --locked -- draft examples/paper-letter.md --native-author --avatar examples/diamond.png
+```
+
+微信原创声明会填入原生作者，选择 `--native-author` 可将正文顶栏改为品牌和期号。保留文末落款。没有品牌时使用模板名称。该参数仅用于「纸上来信」草稿，不会代为声明原创。普通稿默认仍采用下方配置。
+
+已有稿件请先备份，在原编辑器内应用新排版。回读时使用与新版一致的参数。若找不到当前排版的回执，`--review` 会尝试同一稿件的 v0.2.2 回执，仍需逐项匹配远端标题、署名、正文、图片和已配置的摘要及链接。回读不验证具体样式，请检查微信预览。不要使用 `--save` 更新旧稿。
+
 In v0.2.2, place a square JPEG at `~/.config/motepress/avatar.jpg` and this profile at `~/.config/motepress/paper-letter.json`. Use your own details. Both `author` and `brand` must match the article exactly and be nonempty. Only the paper-letter theme loads the default portrait. A draft's explicit `--avatar` takes precedence. Standalone previews embed the photo, so review them before sharing. With a portrait the native WeChat author field is blank to avoid duplication. Keep these files private.
 
 ```json

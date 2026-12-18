@@ -4,7 +4,7 @@ mod layout;
 mod review;
 use anyhow::{Context, Result, bail, ensure};
 use api::{Api, Wechat};
-pub use layout::{Picture, Plan};
+pub use layout::{Byline, Picture, Plan};
 pub use review::{Comments, collection, review};
 use scraper::{Html, Selector};
 use serde::{Deserialize, Serialize};
@@ -218,6 +218,20 @@ fn receipt(
     let lock = File::create(folder.join("draft.lock"))?;
     lock.try_lock()
         .context("another draft operation is in progress")?;
+    let path = folder.join(receipt_name(plan)?);
+    let progress = load_progress(&path)?;
+    Ok((lock, path, progress))
+}
+
+fn load_progress(path: &Path) -> Result<Progress> {
+    if path.try_exists()? {
+        Ok(serde_json::from_slice(&fs::read(path)?)?)
+    } else {
+        Ok(Progress::default())
+    }
+}
+
+fn receipt_name(plan: &Plan) -> Result<String> {
     let mut hash = Sha256::new();
     let mut fingerprints = Vec::new();
     for p in &plan.images {
@@ -230,11 +244,5 @@ fn receipt(
     fields.remove("need_open_comment");
     fields.remove("only_fans_can_comment");
     hash.update(serde_json::to_vec(&identity)?);
-    let path = folder.join(format!("{:x}.json", hash.finalize()));
-    let progress: Progress = if path.try_exists()? {
-        serde_json::from_slice(&fs::read(&path)?)?
-    } else {
-        Progress::default()
-    };
-    Ok((lock, path, progress))
+    Ok(format!("{:x}.json", hash.finalize()))
 }

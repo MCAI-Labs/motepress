@@ -31,6 +31,9 @@ struct DraftArgs {
     digest: String,
     #[arg(long, default_value = "")]
     source: String,
+    /// Paper Letter: keep the native WeChat author and omit the name from the portrait header.
+    #[arg(long)]
+    native_author: bool,
     /// Optional local JPEG or PNG byline portrait
     #[arg(long)]
     avatar: Option<PathBuf>,
@@ -139,6 +142,7 @@ fn main() -> Result<()> {
                 digest,
                 source,
                 avatar,
+                native_author,
                 account,
                 expect_draft,
                 save: live,
@@ -154,14 +158,26 @@ fn main() -> Result<()> {
                 article.meta.author = author;
             }
             let (portrait, bio) = profile::resolve(&article, &theme, avatar.as_deref())?;
-            let mut plan = motepress_wechat::Plan::with_bio(
-                &article,
-                &theme,
-                &digest,
-                &source,
-                portrait.as_deref(),
-                &bio,
-            )?;
+            use motepress_wechat::{Byline, Plan};
+            let build = |byline| {
+                Plan::with_byline(
+                    &article,
+                    &theme,
+                    &digest,
+                    &source,
+                    portrait.as_deref(),
+                    &bio,
+                    byline,
+                )
+            };
+            let mut plan = build(if native_author {
+                Byline::Native
+            } else {
+                Byline::Automatic
+            })?;
+            if review && theme == "paper-letter" {
+                plan.review_previous_layout(&build(Byline::Legacy)?)?;
+            }
             let path = workspace
                 .join("previews")
                 .join(format!("{}-{theme}-wechat.html", article.meta.id));

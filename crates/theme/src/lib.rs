@@ -15,6 +15,9 @@ pub struct Theme {
     pub wash: String,
     pub code: String,
     pub style: String,
+    /// Only for the standalone WeChat preview, never sent in a draft.
+    #[serde(default)]
+    pub preview_css: String,
 }
 
 macro_rules! themes {
@@ -54,17 +57,24 @@ pub fn byline(
             .replace('"', "&quot;")
     }
     let name = esc(author);
-    let heading = if brand.trim().is_empty() {
+    let heading = if name.is_empty() {
+        esc(brand)
+    } else if brand.trim().is_empty() {
         name.clone()
     } else {
         format!("{name}｜{}", esc(brand))
     };
-    let number=issue.map(|id|format!(r#"<span style="display:inline-block;font-size:12px;color:#896549;font-weight:normal;margin-left:10px">{}</span>"#,esc(id))).unwrap_or_default();
+    let (muted, secondary) = if accent == "inherit" {
+        ("inherit", "inherit")
+    } else {
+        ("#896549", "#765840")
+    };
+    let number=issue.map(|id|format!(r#"<span style="display:inline-block;font-size:12px;color:{muted};font-weight:normal;margin-left:10px">{}</span>"#,esc(id))).unwrap_or_default();
     let detail = if bio.trim().is_empty() {
         String::new()
     } else {
         format!(
-            r#"<section style="font-size:13px;line-height:1.65;color:#765840;margin-top:3px">{}</section>"#,
+            r#"<section style="font-size:13px;line-height:1.65;color:{secondary};margin-top:3px">{}</section>"#,
             esc(bio)
         )
     };

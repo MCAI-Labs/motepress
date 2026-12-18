@@ -242,3 +242,31 @@ fn portrait_is_local_scoped_and_precedes_the_body() {
         assert!(!render(cmd, "blue-lab", md).contains("A &amp; B"));
     }
 }
+
+#[test]
+fn native_author_is_a_paper_letter_layout_option_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join("demo.md"),
+        include_str!("../../../examples/wechat.md"),
+    )
+    .unwrap();
+    fs::write(
+        root.join("diamond.png"),
+        include_bytes!("../../../examples/diamond.png"),
+    )
+    .unwrap();
+    let args = ["draft", "demo.md", "--native-author"];
+    run(root, &args, true);
+    let h = fs::read_to_string(root.join(".motepress/previews/WX-DEMO-paper-letter-wechat.html"))
+        .unwrap();
+    assert_eq!(h.matches("示例作者").count(), 1);
+    assert!(h.contains("示例编辑部"));
+    run(
+        root,
+        &["draft", "demo.md", "--native-author", "--theme", "blue-lab"],
+        false,
+    );
+    assert!(!root.join(".motepress/wechat").exists());
+}

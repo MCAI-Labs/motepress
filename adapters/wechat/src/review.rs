@@ -66,6 +66,13 @@ pub(crate) fn existing(
     change: Option<Comments>,
 ) -> Result<Comments> {
     let (_lock, path, progress) = receipt(plan, workspace, app)?;
+    let progress = if !path.try_exists()?
+        && let Some(previous) = &plan.previous_receipt
+    {
+        load_progress(&path.with_file_name(previous))?
+    } else {
+        progress
+    };
     let id = progress
         .id
         .as_deref()

@@ -277,3 +277,47 @@ fn portrait_replaces_only_the_native_author_line() {
     remote["news_item"][0]["author"] = json!("示例作者");
     assert!(check(&remote, &payload).is_err());
 }
+
+#[test]
+fn native_author_keeps_brand_and_signoff_and_verifies_old_receipt() {
+    let d = tempfile::tempdir().unwrap();
+    let md = d.path().join("test.md");
+    fs::write(&md,"---\nauthor: 作者甲\nbrand: 品牌乙\ncover: img.png\n---\n# 试稿\n\n**强调**\n\n[[signature]]\n\n—— 作者甲").unwrap();
+    let pic = include_bytes!("../../../examples/diamond.png");
+    fs::write(d.path().join("img.png"), pic).unwrap();
+    let article = motepress_content::load(&md, None, None).unwrap();
+    let make = |mode| {
+        Plan::with_byline(&article, "paper-letter", "", "", Some(pic), "简介", mode).unwrap()
+    };
+    let old = make(Byline::Legacy);
+    let mut new = make(Byline::Native);
+    let preview = new.preview();
+    assert!(preview.contains("prefers-color-scheme:dark"));
+    assert!(preview.contains("</h1><p>作者甲</p>"));
+    assert!(preview.contains("品牌乙") && preview.contains("简介"));
+    assert!(preview.contains("—— 作者甲") && !preview.contains("作者甲｜"));
+    assert!(preview.contains("color:inherit;font-weight:700"));
+    assert!(!preview.contains("color:#a04b32"));
+    assert_eq!(preview.matches("作者甲").count(), 2);
+    let mock = Mock::default();
+    execute(&mock, &old, d.path(), "account", "已知草稿").unwrap();
+    let original = mock.remote.borrow()["news_item"][0].clone();
+    new.review_previous_layout(&old).unwrap();
+    let read = || review::existing(&mock, &new, d.path(), "account", "已知草稿", None);
+    assert!(read().is_err());
+    let mut migrated = new
+        .payload("material", &["https://mmbiz.qpic.cn/test?x=1&y=2".into()])
+        .unwrap()["articles"][0]
+        .clone();
+    assert!(!migrated["content"].as_str().unwrap().contains("<style>"));
+    Comments::All.apply(&mut migrated);
+    assert_ne!(original["content"], migrated["content"]);
+    mock.remote.borrow_mut()["news_item"][0] = migrated;
+    assert_eq!(read().unwrap(), Comments::All);
+    mock.wrong_author.set(true);
+    assert!(read().is_err());
+    assert_eq!(
+        (mock.saves.get(), mock.updates.get(), mock.uploads.get()),
+        (1, 0, 2)
+    );
+}

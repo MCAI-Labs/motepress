@@ -42,10 +42,11 @@ pub fn render_with_portrait(
         code,
         style,
         portrait_header,
+        ..
     } = theme;
     let css = include_str!("base.css");
     let author = if let (true, Some((uri, bio))) = (*portrait_header, portrait) {
-        motepress_theme::byline(&m.author, &m.brand, bio, uri, accent, None)
+        motepress_theme::byline(&m.author, &m.brand, bio, uri, "inherit", None)
     } else {
         format!("<div>{}</div>", esc(&m.author))
     };

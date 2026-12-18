@@ -72,6 +72,15 @@ impl Picture {
     }
 }
 
+/// Native uses WeChat's title line. This does not claim originality.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Byline {
+    Automatic,
+    Native,
+    // Only used to locate receipts created before adaptive colors.
+    Legacy,
+}
+
 pub struct Plan {
     pub title: String,
     pub author: String,
@@ -82,6 +91,8 @@ pub struct Plan {
     pub images: Vec<Picture>,
     pub comments: Option<super::Comments>,
     html: String,
+    preview_css: String,
+    pub(super) previous_receipt: Option<String>,
 }
 
 fn escape(s: &str) -> String {
@@ -109,7 +120,31 @@ impl Plan {
         avatar: Option<&[u8]>,
         bio: &str,
     ) -> Result<Self> {
+        Self::with_byline(a, theme, digest, source, avatar, bio, Byline::Automatic)
+    }
+
+    pub fn with_byline(
+        a: &Article,
+        theme: &str,
+        digest: &str,
+        source: &str,
+        avatar: Option<&[u8]>,
+        bio: &str,
+        byline: Byline,
+    ) -> Result<Self> {
         let t = motepress_theme::find(theme)?;
+        ensure!(
+            byline != Byline::Native || theme == "paper-letter",
+            "native byline requires paper-letter"
+        );
+        let native = byline == Byline::Native;
+        let adaptive = theme == "paper-letter" && byline != Byline::Legacy;
+        // WeChat adjusts the parent ink at night but can leave inline colors unchanged.
+        let accent = if adaptive {
+            "inherit"
+        } else {
+            t.accent.as_str()
+        };
         let m = &a.meta;
         ensure!(m.title.chars().count() <= 32, "title exceeds 32 characters");
         ensure!(
@@ -166,9 +201,9 @@ impl Plan {
             chapter+=1;
             let label=["一","二","三","四","五","六","七","八","九","十"].get(chapter-1).map(|s|s.to_string()).unwrap_or_else(||chapter.to_string());
             if paper {
-                format!(r#"<section style="margin:40px 0 22px;text-align:center"><section style="font-size:13px;color:{};letter-spacing:4px">—　{label}　—</section><section style="font-size:21px;line-height:1.55;font-weight:bold;margin-top:6px">{}</section></section>"#,t.accent,&c[1])
+                format!(r#"<section style="margin:40px 0 22px;text-align:center"><section style="font-size:13px;color:{};letter-spacing:4px">—　{label}　—</section><section style="font-size:21px;line-height:1.55;font-weight:bold;margin-top:6px">{}</section></section>"#,accent,&c[1])
             }else{
-                format!(r#"<h2 style="font-size:20px;color:{};margin:32px 0 16px">{chapter:02}　{}</h2>"#,t.accent,&c[1])
+                format!(r#"<h2 style="font-size:20px;color:{};margin:32px 0 16px">{chapter:02}　{}</h2>"#,accent,&c[1])
             }
         }).into_owned();
         if paper {
@@ -178,7 +213,7 @@ impl Plan {
             body = rule.replace_all(&body,r#"<p style="margin:25px 0;padding:12px 0;border-top:1px solid #a04b32;border-bottom:1px solid #a04b32"><strong>$1</strong></p>"#).into_owned();
             body = body.replace(
                 "<blockquote>",
-                r#"<blockquote><span style="display:block;color:#a04b32;font-size:22px">❝</span>"#,
+                &format!(r#"<blockquote><span style="display:block;color:{accent};font-size:22px">❝</span>"#),
             );
         }
         let font = if paper {
@@ -193,16 +228,21 @@ impl Plan {
         };
         body=body.replace("<p>",r#"<p style="margin:0 0 20px;line-height:2;letter-spacing:.32px;overflow-wrap:anywhere">"#)
             .replace("<blockquote>",&format!(r#"<blockquote style="background:{};padding:14px 16px;margin:22px 0;{quote}">"#,t.wash))
-            .replace("<strong>",&format!(r#"<strong style="color:{}">"#,t.accent))
-            .replace("<code>",&format!(r#"<code style="font:15px monospace;color:{};overflow-wrap:anywhere">"#,t.accent))
+            .replace("<strong>",&format!(r#"<strong style="color:{accent}{}">"#,if adaptive {";font-weight:700"}else{""}))
+            .replace("<code>",&format!(r#"<code style="font:15px monospace;color:{};overflow-wrap:anywhere">"#,accent))
             .replace("<pre>",&format!(r#"<pre style="background:{};color:white;padding:14px;white-space:pre-wrap">"#,t.code))
-            .replace("<a href=",&format!(r#"<a style="color:{};overflow-wrap:anywhere" href="#,t.accent));
+            .replace("<a href=",&format!(r#"<a style="color:{accent};overflow-wrap:anywhere{}" href="#,if adaptive {";text-decoration:underline"}else{""}));
         if paper {
             body = body.replace(
                 "<table>",
                 r#"<table style="display:block;overflow-x:auto;max-width:100%">"#,
             );
         }
+        let brand = if native && m.brand.trim().is_empty() {
+            &t.name
+        } else {
+            &m.brand
+        };
         let mut header = None;
         let mut footer = String::new();
         let mut signature = String::new();
@@ -221,11 +261,11 @@ impl Plan {
                     "reserved image marker"
                 );
                 header = Some(motepress_theme::byline(
-                    &m.author,
-                    &m.brand,
+                    if native { "" } else { &m.author },
+                    brand,
                     bio,
                     &format!("mp-image-slot-{}!", images.len()),
-                    &t.accent,
+                    accent,
                     Some(&m.id),
                 ));
             } else {
@@ -237,34 +277,47 @@ impl Plan {
             }
             images.push(picture);
         }
-        let label = if paper {
-            format!("{}手记", escape(&m.author))
+        let label = if native {
+            escape(brand)
         } else {
-            t.name
+            let label = if paper {
+                format!("{}手记", escape(&m.author))
+            } else {
+                t.name.clone()
+            };
+            if brand.trim().is_empty() {
+                label
+            } else {
+                format!("{}　·　{label}", escape(brand))
+            }
         };
-        let label = if m.brand.trim().is_empty() {
-            label
-        } else {
-            format!("{}　·　{label}", escape(&m.brand))
-        };
-        let header=header.unwrap_or_else(||format!(r#"<section style="border-top:1px solid #b89977;text-align:center;padding:16px 0;color:{};font-size:13px;letter-spacing:1px">{label}　·　{}</section>"#,t.accent,escape(&m.id)));
+        let header=header.unwrap_or_else(||format!(r#"<section style="border-top:1px solid #b89977;text-align:center;padding:16px 0;color:{};font-size:13px;letter-spacing:1px">{label}　·　{}</section>"#,accent,escape(&m.id)));
         let html = format!(
             r#"<section style="background:{};color:{};font-family:{font};font-size:17px;line-height:2;padding:22px 18px;overflow-wrap:anywhere">{header}{body}{footer}{signature}</section>"#,
             t.paper, t.ink
         );
         let plan = Self {
             comments: None,
+            previous_receipt: None,
             title: m.title.clone(),
             author: m.author.clone(),
-            portrait_header: t.portrait_header && avatar.is_some(),
+            portrait_header: !native && t.portrait_header && avatar.is_some(),
             digest: digest.into(),
             source: source.into(),
             cover,
             images,
             html,
+            preview_css: t.preview_css,
         };
         plan.payload("preview", &vec!["x".repeat(256); plan.images.len()])?;
         Ok(plan)
+    }
+
+    /// A changed layout has a different hash. Only review may look up the
+    /// previous receipt, and it must still verify the new payload in full.
+    pub fn review_previous_layout(&mut self, previous: &Plan) -> Result<()> {
+        self.previous_receipt = Some(super::receipt_name(previous)?);
+        Ok(())
     }
 
     pub(crate) fn payload(&self, thumb: &str, urls: &[String]) -> Result<Value> {
@@ -302,8 +355,9 @@ impl Plan {
         };
         let html = self.fill(&self.images.iter().map(Picture::uri).collect::<Vec<_>>());
         format!(
-            r#"<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:"><title>{}</title><body style="max-width:420px;margin:auto"><img style="width:100%" alt="封面预览" src="{}"><h1 style="font-size:22px">{}</h1>{author}{html}</body></html>"#,
+            r#"<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:"><title>{}</title><style>{}</style><body style="max-width:420px;margin:auto"><img style="width:100%" alt="封面预览" src="{}"><h1 style="font-size:22px">{}</h1>{author}{html}</body></html>"#,
             escape(&self.title),
+            self.preview_css,
             self.cover.uri(),
             escape(&self.title)
         )
