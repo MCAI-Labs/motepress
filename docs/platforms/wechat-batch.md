@@ -47,3 +47,11 @@ motepress batch batch.json --check --account demo --retry-failed .motepress/repo
 `--retry-failed` 只筛选失败编号，不重放写入。离线重跑可省略 `--check --account demo`。进程中断时尚未记录的项目请重新执行完整只读检查。任何失败使进程返回非零。模板检查通过不等于微信已保存。
 
 Only transient list/get failures (network, HTTP 408 or 5xx, WeChat busy) get bounded exponential backoff, starting at 400 ms, with 0–3 retries per request, default 2. Authentication, quota and validation failures are not retried automatically. An uncertain transient update triggers readback, never another write. If verification fails, inspect the original draft and backup before preparing a new review. There are no publishing or mass messaging operations.
+
+## Links
+
+Since v0.3.6, the WeChat renderer keeps the anchors and adds a copyable address for each external HTTP(S) destination unless the exact URL already appears in the text. Use public links only. Do not include private query parameters. Links on mp.weixin.qq.com, fragment-only references and mailto links do not get an appendix. For a matching explicit source URL, the fallback points readers to 阅读原文. Original Markdown and other channels are unchanged.
+
+核验按正文中的每个链接位置计数。同一目标的多个链接可以共用一处明文地址。JSON 中的 links.clickable 只表示回读 HTML 保留了对应的链接文字和 href，未验证客户端实际点击。copy_only 表示锚点丢失但正文中有完整地址。missing 表示连明文地址也没有。unexpected 表示回读多出链接或链接目标、文字发生变化。原文链接字段另行核对。
+
+当差异只有排版和转为可复制文本的链接时，状态为 `copy_only`，不生成写入版本。目标缺失或被替换时请核对差异。对于旧稿，首次运行可能因新增地址而出现正文差异，请审阅后再决定是否更新。请勿反复写入已被编辑器移除的链接。微信正文是否支持外部链接，请以本账号编辑器的实际结果为准。

@@ -95,7 +95,7 @@ pub struct Plan {
     pub(super) previous_receipt: Option<String>,
 }
 
-fn escape(s: &str) -> String {
+pub(super) fn escape(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('"', "&quot;")
         .replace('<', "&lt;")
@@ -292,8 +292,13 @@ impl Plan {
             }
         };
         let header=header.unwrap_or_else(||format!(r#"<section style="border-top:1px solid #b89977;text-align:center;padding:16px 0;color:{};font-size:13px;letter-spacing:1px">{label}　·　{}</section>"#,accent,escape(&m.id)));
+        let links = if byline == Byline::Legacy {
+            String::new()
+        } else {
+            super::links::appendix(&format!("{body}{signature}"), source)?
+        };
         let html = format!(
-            r#"<section style="background:{};color:{};font-family:{font};font-size:17px;line-height:2;padding:22px 18px;overflow-wrap:anywhere">{header}{body}{footer}{signature}</section>"#,
+            r#"<section style="background:{};color:{};font-family:{font};font-size:17px;line-height:2;padding:22px 18px;overflow-wrap:anywhere">{header}{body}{footer}{signature}{links}</section>"#,
             t.paper, t.ink
         );
         let plan = Self {

@@ -86,6 +86,7 @@ pub(super) fn reconcile(
 pub struct SyncReport {
     pub status: &'static str,
     pub text_matches: bool,
+    links: links::Links,
     pub images: usize,
     pub comments: &'static str,
     pub changed_before: Vec<String>,
@@ -116,12 +117,18 @@ pub(super) fn run(
     let mut target = confirmed(folder, id, &before, plan)?;
     // Preserve editor markup and links when only the portrait name is redundant.
     let old_html = before["content"].as_str().unwrap();
+    let wanted = target["content"]
+        .as_str()
+        .context("missing target body")?
+        .to_owned();
+    let links = links::compare(&wanted, old_html);
+    let anchors_match = links.expected == links.clickable && links.unexpected == 0;
     let prefix = format!("{}｜", plan.author);
     let old = summarize(old_html).0;
     let new = summarize(target["content"].as_str().unwrap()).0;
     let same_text = old == new;
     let byline_only = old.strip_prefix(&prefix) == Some(&new);
-    if target["author"] == plan.author && byline_only {
+    if target["author"] == plan.author && byline_only && anchors_match {
         let minimal = old_html.replacen(&prefix, "", 1);
         if summarize(&minimal) == summarize(target["content"].as_str().unwrap()) {
             ensure!(
@@ -132,6 +139,7 @@ pub(super) fn run(
         }
     }
     if batch
+        && anchors_match
         && same_text
         && target
             .as_object()
@@ -165,9 +173,11 @@ pub(super) fn run(
         same_text,
         changed.join(", ")
     );
+    let summary = format!("{summary} · links {links:?}");
     let current = Comments::read(&before)?;
     let outcome = |status, summary, revision| SyncReport {
         status,
+        links: links.clone(),
         summary,
         revision,
         images: plan.images.len(),
@@ -187,7 +197,19 @@ pub(super) fn run(
             None,
         ));
     }
-    if batch && same_text && changed == ["content"] {
+    if same_text
+        && changed == ["content"]
+        && links.copy_only > 0
+        && links.missing == 0
+        && links.unexpected == 0
+    {
+        return Ok(outcome(
+            "copy_only",
+            format!("{summary} · visible URLs only, no rewrite"),
+            None,
+        ));
+    }
+    if batch && anchors_match && same_text && changed == ["content"] {
         return Ok(outcome("markup_or_spacing", summary, None));
     }
     let Some(token) = revision else {
@@ -230,9 +252,8 @@ pub(super) fn run(
             "cover settings changed; inspect backup"
         );
     }
-    Ok(outcome(
-        "updated",
-        format!("{summary} · updated and verified"),
-        None,
-    ))
+    let mut verified = outcome("updated", format!("{summary} · updated and verified"), None);
+    verified.links = links::compare(&wanted, after["news_item"][0]["content"].as_str().unwrap());
+    verified.summary = format!("updated and verified · links {:?}", verified.links);
+    Ok(verified)
 }

@@ -128,13 +128,14 @@ fn markdown(report: &Value) -> String {
     for row in report["items"].as_array().unwrap() {
         let label = match row["status"].as_str().unwrap() {
             "offline" => "离线预览",
+            "copy_only" => "外链仅可复制，未写入",
             "current" => "已一致",
             "markup_or_spacing" => "文字与图片匹配，排版待核对",
             "review" => "待审核，未写入",
             "updated" => "已更新并回读",
             _ => "失败",
         };
-        let details = row["changed_before"]
+        let mut details = row["changed_before"]
             .as_array()
             .map(|keys| {
                 keys.iter()
@@ -143,6 +144,12 @@ fn markdown(report: &Value) -> String {
                     .join(", ")
             })
             .unwrap_or_else(|| row["stage"].as_str().unwrap_or("—").to_owned());
+        if let Some(v) = row.get("links") {
+            details.push_str(&format!(
+                " · 锚点 {}，仅可复制 {}，缺失 {}，额外 {}",
+                v["clickable"], v["copy_only"], v["missing"], v["unexpected"]
+            ));
+        }
         out.push_str(&format!(
             "| {} | {label} | {} | {} | {} | {details} |\n",
             row["id"].as_str().unwrap(),

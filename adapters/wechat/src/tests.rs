@@ -433,3 +433,42 @@ fn batch_keeps_editor_markup_and_reconciles_uncertain_writes() {
     );
     assert_eq!(m.updates.get(), 1);
 }
+
+#[test]
+fn lost_links_are_not_markup_only_or_silently_rewritten() {
+    let d = tempfile::tempdir().unwrap();
+    let file = d.path().join("demo.md");
+    fs::write(
+        &file,
+        "---\nauthor: 示例\ncover: img.png\n---\n# 试稿\n\n[实验](https://example.org/lab/#one)",
+    )
+    .unwrap();
+    fs::write(
+        d.path().join("img.png"),
+        include_bytes!("../../../examples/diamond.png"),
+    )
+    .unwrap();
+    let a = motepress_content::load(&file, None, None).unwrap();
+    let mut p = Plan::new(&a, "paper-letter", "", "", None).unwrap();
+    p.comments = Some(Comments::All);
+    let m = Mock::default();
+    execute(&m, &p, d.path(), "app", "已知草稿").unwrap();
+    let want = p.payload("material", &[]).unwrap();
+    let html = want["articles"][0]["content"].as_str().unwrap();
+    let stripped = regex::Regex::new(r"</?a\b[^>]*>")
+        .unwrap()
+        .replace_all(html, "")
+        .to_string();
+    assert!(stripped.contains("https://example.org/lab/#one"));
+    let run = || sync::run(&m, &p, d.path(), "app", "已知草稿", None, true);
+    m.remote.borrow_mut()["news_item"][0]["content"] = json!(stripped);
+    check(&m.remote.borrow(), &want).unwrap();
+    let row = run().unwrap();
+    assert_eq!(row.status, "copy_only");
+    assert!(row.revision.is_none());
+    m.remote.borrow_mut()["news_item"][0]["content"] =
+        json!(html.replacen("lab/#one", "lab/#wrong", 1));
+    assert!(check(&m.remote.borrow(), &want).is_err());
+    assert_eq!(run().unwrap().status, "review");
+    assert_eq!(m.updates.get(), 0);
+}

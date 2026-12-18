@@ -4,6 +4,7 @@ mod batch;
 pub use batch::BatchSession;
 pub use sync::SyncReport;
 mod layout;
+mod links;
 mod review;
 mod sync;
 use anyhow::{Context, Result, bail, ensure};
@@ -147,6 +148,20 @@ fn check(remote: &Value, payload: &Value) -> Result<()> {
         );
     }
     let html = actual["content"].as_str().context("missing article body")?;
+    let links = links::compare(
+        want["content"].as_str().context("missing expected HTML")?,
+        html,
+    );
+    ensure!(
+        links.unexpected == 0 && links.missing == 0,
+        "draft link destinations differ or missing: {links:?}"
+    );
+    if links.copy_only > 0 {
+        eprintln!(
+            "WeChat readback: {} clickable, {} copy-only link positions",
+            links.clickable, links.copy_only
+        );
+    }
     ensure!(
         summarize(html) == summarize(want["content"].as_str().unwrap()),
         "draft present, text or image sequence differs"
