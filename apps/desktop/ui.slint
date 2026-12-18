@@ -31,7 +31,7 @@ component Action inherits Rectangle {
     in property<bool> active;
     in property<bool> rail;
     callback tap();
-    height: 42px;
+    height: root.rail ? 35px : 42px;
     border-radius: 9px;
     background: active ? #ff9047 : rail ? (area.has-hover ? #253d58 : transparent) : (area.has-hover ? Colors.line : Colors.surface);
     Label {
@@ -44,8 +44,32 @@ component Action inherits Rectangle {
     }
     area := TouchArea { mouse-cursor: pointer; clicked => { root.tap(); } }
 }
+export struct Media {key:string, picture:image, usage:string}
+export struct Revision {key:string, label:string}
 export component Desktop inherits Window {
     title: "MotePress Desktop";
+    in-out property<[Media]> media;
+    in-out property<int> asset-index;
+    in-out property<bool> compress;
+    in-out property<[Revision]> versions;
+    in-out property<string> history-key;
+    in-out property<string> diff;
+    in-out property<bool> restore-ready;
+    in-out property<string> message;
+    in-out property<bool> wx-ready;
+    in-out property<bool> working;
+    in-out property<bool> online;
+    in-out property<string> wx-detail;
+    callback media-action(int);
+    callback history-action(int,string);
+    callback wechat(int);
+    changed page => {
+        root.message="";root.wx-ready=false;
+        if root.page==9 {root.media=[];root.media-action(0);}
+        if root.page==10 {root.versions=[];root.history-action(3,"");}
+        if root.page==11 {root.wx-detail=root.online?"先预览正文，再核对账号和草稿。":"当前为离线模式，可使用本地模拟服务验证同步流程。";}
+    }
+
     icon: @image-url("icon.svg");
     in property<bool> busy;
     in property<bool> stale;
@@ -111,7 +135,7 @@ export component Desktop inherits Window {
         Rectangle {
             width: 207px; background: #0d1e35;
             VerticalLayout {
-                padding: 18px; padding-top: 34px; spacing: 8px;
+                padding: 18px; padding-top: 20px; spacing: 4px;
                 HorizontalLayout {
                     height: 46px; spacing: 10px;
                     Image { source: @image-url("icon.svg"); width: 46px; height: 46px; image-fit: contain; }
@@ -120,12 +144,12 @@ export component Desktop inherits Window {
                         Label { text:"D E S K T O P"; color: #a4bad1; font-size: 11px; }
                     }
                 }
-                Rectangle { height: 22px; }
-                for item[i] in ["01     今日概览","02     文章库","03     创作室","04     模板中心","05     发布日历","06     自动验收","07     工作空间"]: Action {
-                    caption: item; active: root.page == [4,5,1,8,0,2,7][i]; rail: true;
-                    tap => { root.page = [4,5,1,8,0,2,7][i]; }
+                Rectangle { height: 12px; }
+                for item[i] in ["01     今日概览","02     文章库","03     创作室","04     模板中心","05     素材与封面","06     版本历史","07     微信草稿","08     发布日历","09     自动验收","10     工作空间"]: Action {
+                    caption: item; active: root.page == [4,5,1,8,9,10,11,0,2,7][i]; rail: true;
+                    tap => { root.page = [4,5,1,8,9,10,11,0,2,7][i]; }
                 }
-                Rectangle { height: 20px; }
+                Rectangle { height: 10px; }
                 Note { text: "   本地文章   /   \{root.stories.length}"; color: #94abc8; height: 34px; }
                 ScrollView {
                     horizontal-scrollbar-policy: always-off;
@@ -138,7 +162,7 @@ export component Desktop inherits Window {
                     }
                 }
                 Action { caption: root.dark ? "切换浅色模式" : "切换深色模式"; rail: true; tap => { root.dark = !root.dark; } }
-                Action { caption: "关于   /   v0.8.3"; rail: true; active: root.page == 3; tap => { root.page = 3; } }
+                Action { caption: "关于   /   v0.8.6"; rail: true; active: root.page == 3; tap => { root.page = 3; } }
             }
         }
         VerticalLayout {
@@ -148,7 +172,7 @@ export component Desktop inherits Window {
                 VerticalLayout {
                     Note { text:"MOTEPRESS    /    本地创作室    ·    北京时间"; color: Colors.accent; font-weight: 700; }
                     Label {
-                        text: root.page == 8 ? "模板中心" : root.page == 4 ? "今日概览" : root.page == 5 ? "文章库" : root.page == 6 ? "本地新稿" : root.page == 7 ? "工作空间" : root.page == 0 ? "发布日历" : root.page == 2 ? "自动验收" : root.page == 3 ? "关于 MotePress" : root.headline;
+                        text: root.page==9?"素材与封面":root.page==10?"版本历史":root.page==11?"微信草稿":root.page == 8 ? "模板中心" : root.page == 4 ? "今日概览" : root.page == 5 ? "文章库" : root.page == 6 ? "本地新稿" : root.page == 7 ? "工作空间" : root.page == 0 ? "发布日历" : root.page == 2 ? "自动验收" : root.page == 3 ? "关于 MotePress" : root.headline;
                         font-size: 26px; font-weight: 800;
                     }
                 }
@@ -159,6 +183,75 @@ export component Desktop inherits Window {
                 }
                 Action {caption:"＋ 新建文章";width:116px;active:true;tap=>{root.duplicate=false;root.page=6;}}
                 Action { caption: root.busy ? "读取中…" : "刷新状态"; width: 96px; tap => { root.refresh(); } }
+            }
+            if root.page >= 9: VerticalLayout {
+                spacing:12px;
+                Label { text: root.stories[root.current].id + "     /     " + root.headline; height:32px; font-weight:700; }
+                if root.message!="": Label {text:root.message;color:#db682c;height:28px;}
+                if root.page==9: HorizontalLayout {
+                    spacing:16px;
+                    Card { width:320px; VerticalLayout {
+                        padding:16px; spacing:8px;
+                        HorizontalLayout {
+                            Action {caption:"导入图片";active:true;tap=>{root.media-action(3);}}
+                            Action {caption:"粘贴图片";tap=>{root.media-action(4);}}
+                        }
+                        Action {caption:root.compress?"导入压缩副本  ·  JPEG":"导入原图  ·  点击切换压缩"; tap=>{root.compress=!root.compress;}}
+                        Note {text:"拖入图片   /   相同内容自动去重";height:26px;}
+                        ScrollView {horizontal-scrollbar-policy:always-off;
+                            VerticalLayout {width:parent.visible-width;alignment:start;spacing:5px;
+                                for m[i] in root.media: Rectangle {
+                                    height:78px;border-radius:8px;background:i==root.asset-index?Colors.line:transparent;
+                                    HorizontalLayout {padding:8px;spacing:12px;
+                                        Image {source:m.picture;width:90px;image-fit:contain;}
+                                        VerticalLayout {Label {text:m.usage;font-weight:600;}Note {text:m.key;}}
+                                    }
+                                    TouchArea {clicked=>{root.asset-index=i;}}
+                                }
+                            }
+                        }
+                    }}
+                    Card { VerticalLayout {padding:22px;spacing:14px;
+                        if root.media.length>0: Image { source:root.media[root.asset-index].picture;image-fit:contain;vertical-stretch:1; }
+                        if root.media.length==0: Note {text:"导入或拖入第一张图片";}
+                        Note { text:root.media[root.asset-index].key; height:26px;}
+                        HorizontalLayout {spacing:10px;
+                            Action {caption:"设为封面";active:true;tap=>{root.media-action(1);}}
+                            Action {caption:"插入正文末尾";tap=>{root.media-action(2);}}
+                            Action {caption:"返回创作室";tap=>{root.page=1;}}
+                        }
+                    }}
+                }
+                if root.page==10: HorizontalLayout {
+                    spacing:16px;
+                    Card {width:308px;VerticalLayout {padding:16px;spacing:10px;
+                        Action {caption:"保存当前版本";active:true;tap=>{root.history-action(0,"");}}
+                        Note {text:"按保存时间排列  ·  北京时间";height:24px;}
+                        ScrollView {horizontal-scrollbar-policy:always-off;VerticalLayout {width:parent.visible-width;alignment:start;
+                            for v in root.versions: Action {caption:v.label;active:root.history-key==v.key;tap=>{root.history-action(1,v.key);}}
+                        }}
+                    }}
+                    Card {VerticalLayout {padding:22px;spacing:14px;
+                        Label {text:"当前副本   →   历史版本";height:30px;font-weight:700;}
+                        TextEdit {text:root.diff;read-only:true;wrap:word-wrap;}
+                        Note {text:"恢复前会保留当前副本。源稿、排期和验收任务保持不变。";height:26px;}
+                        if root.history-key!="": Action {caption:root.restore-ready?"确认恢复至此版本":"恢复本地副本";active:true;tap=>{root.history-action(2,root.history-key);}}
+                    }}
+                }
+                if root.page==11: Card {VerticalLayout {padding:28px;spacing:18px;
+                    Label {text:"纸上来信   /   公众号草稿箱";font-weight:700;font-size:21px;height:34px;}
+                    Note {text:"已排期文章禁止在线写入。同步仅操作草稿，不发布、不群发。";height:24px;}
+                    HorizontalLayout {spacing:12px;
+                        Action {caption:"微信预览";tap=>{root.export-html(2);}}
+                        Action {caption:"离线演练";active:true;tap=>{root.wechat(0);}}
+                        if root.online: Action {caption:"读取草稿";tap=>{root.wechat(1);}}
+                        if root.online: Action {caption:"核对新建";tap=>{root.wechat(2);}}
+                        if root.online: Action {caption:"比较原草稿";tap=>{root.wechat(3);}}
+                    }
+                    TextEdit {text:root.wx-detail;read-only:true;wrap:word-wrap;}
+                    if root.wx-ready: Action {caption:"确认写入微信草稿箱";active:true;tap=>{root.wechat(4);}}
+                    Note {text:"更新需匹配素材回执。原创、合集与创作来源请在微信编辑器中核对。";height:24px;}
+                }}
             }
             if root.page == 0 || root.page == 2: HorizontalLayout {
                 spacing: 20px;

@@ -27,7 +27,8 @@ fn article(mut response: Value) -> Result<Value> {
     Ok(item)
 }
 
-fn confirmed(folder: &Path, id: &str, before: &Value, plan: &Plan) -> Result<Value> {
+fn confirmed(folder: &Path, id: &str, before: &Value, plan: &Plan, strict: bool) -> Result<Value> {
+    let fingerprint = media_hash(plan);
     for file in fs::read_dir(folder)? {
         let file = file?;
         let name = file.file_name();
@@ -41,6 +42,15 @@ fn confirmed(folder: &Path, id: &str, before: &Value, plan: &Plan) -> Result<Val
             continue;
         }
         let p = load_progress(&file.path())?;
+        if strict && p.media_fingerprint.is_none() {
+            continue;
+        }
+        if p.media_fingerprint
+            .as_ref()
+            .is_some_and(|v| v != &fingerprint)
+        {
+            continue;
+        }
         if p.pending || p.id.as_deref() != Some(id) || p.urls.len() != plan.images.len() {
             continue;
         }
@@ -104,6 +114,17 @@ pub(super) fn run(
     revision: Option<&str>,
     batch: bool,
 ) -> Result<SyncReport> {
+    run_mode(api, plan, workspace, app, witness, revision, (batch, false))
+}
+pub(super) fn run_mode(
+    api: &impl Api,
+    plan: &Plan,
+    workspace: &Path,
+    app: &str,
+    witness: &str,
+    revision: Option<&str>,
+    (batch, strict): (bool, bool),
+) -> Result<SyncReport> {
     let (_lock, path, _) = receipt(plan, workspace, app)?;
     let folder = path.parent().unwrap();
     let ids = inspect(api, witness, &plan.title)?;
@@ -114,7 +135,7 @@ pub(super) fn run(
     let id = &ids[0];
     let before = article(api.get(id)?)?;
     ensure!(before["title"] == plan.title, "title changed");
-    let mut target = confirmed(folder, id, &before, plan)?;
+    let mut target = confirmed(folder, id, &before, plan, strict)?;
     // Preserve editor markup and links when only the portrait name is redundant.
     let old_html = before["content"].as_str().unwrap();
     let wanted = target["content"]

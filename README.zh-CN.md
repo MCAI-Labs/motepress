@@ -8,7 +8,7 @@
 
 微信原创稿已在标题下显示作者时，运行 `cargo run --locked -- draft examples/paper-letter.md --native-author --avatar examples/diamond.png`。正文顶栏保留头像、品牌和期号，强调字跟随正文配色。[查看合成示例 HTML](docs/previews/paper-letter.html)。
 
-**v0.8.3** [桌面创作室](apps/desktop/README.md) · 今日概览、文章检索、新建与复制、Markdown 编辑、五套模板和 HTML 导出。macOS 应用内含系统 WebView 手机排版与微信模拟窗口。
+**v0.8.6** [桌面创作室](apps/desktop/README.md) · 今日概览、文章检索、新建与复制、Markdown 编辑、五套模板和 HTML 导出。macOS 应用内含系统 WebView 手机排版与微信模拟窗口。 支持共享素材、封面设置、版本比较与恢复及微信草稿离线演练。在线同步需单独配置并确认。
 
 **v0.8.0** [桌面正式版](apps/desktop/README.md) · 连接本地工作区，每 5 秒读取排期和验收状态，读取异常时保留上次数据。macOS 应用支持独立图标，编辑副本与 Web Studio 分开存放。
 

@@ -10,11 +10,15 @@ use std::{
     path::{Path, PathBuf},
     rc::Rc,
 };
+mod assets;
 mod calendar;
 mod desk;
 mod edition;
+mod history;
 mod live;
+mod panels;
 mod preview;
+mod remote;
 mod verify;
 mod workspace;
 slint::include_modules!();
@@ -41,6 +45,7 @@ struct Args {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Profile {
+    wechat: Option<remote::Config>,
     #[serde(default)]
     avatar: Option<PathBuf>,
     workspace: PathBuf,
@@ -61,6 +66,8 @@ impl Profile {
 }
 
 struct Document {
+    baseline: desk::Draft,
+    last_snapshot: Option<std::time::Instant>,
     draft: desk::Draft,
     stamp: Option<Vec<u8>>,
     conflict: bool,
@@ -68,6 +75,7 @@ struct Document {
     cover: Image,
 }
 struct State {
+    remote: Option<remote::Config>,
     avatar: Option<Vec<u8>>,
     workspace: PathBuf,
     library: PathBuf,
@@ -177,7 +185,7 @@ impl State {
             .position(|s| old.as_ref().is_some_and(|o| o.id == s.id))
             .or_else(|| stories.iter().position(|s| s.local))
             .unwrap_or_default();
-        if ui.get_page() == 1
+        if matches!(ui.get_page(), 1 | 9..=11)
             && let Some(active) = old.as_ref().filter(|s| s.local)
         {
             ensure!(
@@ -250,6 +258,7 @@ impl State {
 }
 fn connect(ui: &Desktop, state: State) -> slint::Timer {
     let state = Rc::new(RefCell::new(state));
+    panels::connect(ui, state.clone());
     let weak = ui.as_weak();
     ui.on_pick(move |iso| {
         if let Some(d) = calendar::parse(&iso) {
@@ -375,9 +384,13 @@ fn main() -> Result<()> {
             .then(|| base.join("desktop.json"))
             .filter(|p| p.exists())
     });
+    let mut remote = None;
     let mut avatar = None;
     let (workspace, library, default_drafts) = if let Some(path) = &profile {
         let p = Profile::read(path)?;
+        if args.verify_ui.is_none() {
+            remote = p.wechat;
+        }
         if let Some(pic) = p.avatar {
             ensure!(
                 pic.is_absolute() && pic.metadata()?.len() < 10_000_000,
@@ -431,6 +444,7 @@ fn main() -> Result<()> {
         }
     }
     let mut state = State {
+        remote,
         avatar,
         workspace,
         library,

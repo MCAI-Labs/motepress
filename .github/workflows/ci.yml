@@ -38,6 +38,9 @@ jobs:
           test -s "$RUNNER_TEMP/desktop-ui/templates.png"
           test -s "$RUNNER_TEMP/desktop-ui/refreshed.png"
           test -s "$RUNNER_TEMP/desktop-ui/article-0.png"
+          for panel in media history wechat; do
+            test -s "$RUNNER_TEMP/desktop-ui/$panel-0.png"
+          done
           grep -q "中文编辑验证" "$RUNNER_TEMP/desktop-ui/drafts/WX-001.json"
       - name: Check Chrome helper
         run: |

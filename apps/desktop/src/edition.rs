@@ -1,7 +1,7 @@
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use desk::Draft;
-use motepress_core::{Article, Metadata};
+
 use motepress_theme::{THEMES, find};
 use motepress_wechat::{Byline, Plan};
 
@@ -18,7 +18,7 @@ fn mobile(html: String, width: i32, dark: bool) -> String {
 }
 
 pub fn generate(
-    lib: &Path,
+    (lib, dir): (&Path, &Path),
     id: &str,
     d: &Draft,
     avatar: Option<&[u8]>,
@@ -27,21 +27,8 @@ pub fn generate(
     wechat: bool,
 ) -> Result<String> {
     ensure!([360, 390, 430].contains(&width), "invalid width");
-    let mut a = if d.source.is_empty() {
-        Article {
-            schema: 1,
-            meta: Metadata::default(),
-            assets: BTreeMap::new(),
-            markdown: String::new(),
-        }
-    } else {
-        catalog::article(lib, &d.source)?
-    };
+    let mut a = assets::article(lib, dir, d)?;
     a.meta.id = id.into();
-    a.meta.title = d.title.clone();
-    a.meta.brand = d.brand.clone();
-    a.meta.author = d.author.clone();
-    a.markdown = d.markdown.clone();
     a.check()?;
     ensure!(!desk::stats(&d.markdown).contains("异常"), "请检查正文链接");
     if !d.url.is_empty() {
@@ -109,7 +96,7 @@ impl State {
             .context("请选择文章")?;
         let doc = self.docs.get(s.id.as_str()).context("无正文")?;
         let html = generate(
-            &self.library,
+            (&self.library, &self.drafts),
             &s.id,
             &doc.draft,
             self.avatar.as_deref(),
@@ -157,7 +144,7 @@ fn all_sizes() -> Result<()> {
         d.theme = i;
         for w in [360, 390, 430] {
             for dark in [true, false] {
-                let html = generate(temp.path(), "DEMO", &d, None, w, dark, false)?;
+                let html = generate((temp.path(), temp.path()), "DEMO", &d, None, w, dark, false)?;
                 assert!(
                     html.contains(&format!("width:{w}px"))
                         && html.contains("https://example.com")
@@ -167,6 +154,17 @@ fn all_sizes() -> Result<()> {
         }
     }
     d.markdown = "[a](javascript:bad)".into();
-    assert!(generate(temp.path(), "DEMO", &d, None, 390, false, false).is_err());
+    assert!(
+        generate(
+            (temp.path(), temp.path()),
+            "DEMO",
+            &d,
+            None,
+            390,
+            false,
+            false
+        )
+        .is_err()
+    );
     Ok(())
 }

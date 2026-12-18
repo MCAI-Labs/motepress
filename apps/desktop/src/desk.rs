@@ -14,6 +14,10 @@ pub struct Draft {
     pub section: String,
     pub markdown: String,
     pub theme: i32,
+    #[serde(default)]
+    pub media: Vec<String>,
+    #[serde(default)]
+    pub cover: String,
 }
 pub fn section(id: &str) -> &'static str {
     match id.split('-').next().unwrap_or_default() {
@@ -36,7 +40,7 @@ pub fn lock(dir: &Path) -> Result<File> {
     f.try_lock().context("此副本目录已打开，请使用现有窗口")?;
     Ok(f)
 }
-fn disk(dir: &Path, id: &str) -> Result<Option<Vec<u8>>> {
+pub(super) fn disk(dir: &Path, id: &str) -> Result<Option<Vec<u8>>> {
     check_id(id)?;
     let path = catalog::file(dir, &format!("{id}.json"))?;
     if !path.try_exists()? {
@@ -63,19 +67,7 @@ impl Document {
         } else {
             catalog::article(lib, original)?
         };
-        let pictures = article
-            .assets
-            .iter()
-            .map(|(k, v)| Ok((k.clone(), preview::decode(v)?)))
-            .collect::<Result<preview::Pictures>>()?;
-        let cover = article
-            .meta
-            .cover
-            .as_ref()
-            .and_then(|k| pictures.get(k))
-            .cloned()
-            .unwrap_or_default();
-        let draft = if let Some(d) = draft {
+        let mut draft = if let Some(d) = draft {
             ensure!((0..5).contains(&d.theme), "bad template");
             d
         } else {
@@ -86,7 +78,9 @@ impl Document {
                 std::mem::take(&mut article.markdown)
             };
             Draft {
-                source: id.into(),
+                source: original.into(),
+                media: vec![],
+                cover: String::new(),
                 title: article.meta.title,
                 author: article.meta.author,
                 brand: article.meta.brand,
@@ -97,7 +91,13 @@ impl Document {
                 theme: 1,
             }
         };
+        if draft.cover.is_empty() {
+            draft.cover = article.meta.cover.unwrap_or_default();
+        }
+        let (pictures, cover) = assets::pictures(lib, dir, &draft)?;
         Ok(Self {
+            baseline: draft.clone(),
+            last_snapshot: None,
             draft,
             stamp,
             pictures,
@@ -122,12 +122,26 @@ impl Document {
             rescue.keep()?;
             anyhow::bail!("conflict");
         }
+        let structural = self.baseline.media != self.draft.media
+            || self.baseline.cover != self.draft.cover
+            || self.baseline.theme != self.draft.theme;
+        let due = self
+            .last_snapshot
+            .is_none_or(|t| t.elapsed().as_secs() >= 30);
+        if (due || structural)
+            && self.baseline != self.draft
+            && (!self.baseline.title.is_empty() || self.stamp.is_some())
+        {
+            history::record(dir, id, &self.baseline, "自动")?;
+            self.last_snapshot = Some(std::time::Instant::now());
+        }
         if self.stamp.is_some() {
             tmp.persist(target)?;
         } else {
             tmp.persist_noclobber(target)?;
         }
         self.stamp = Some(bytes);
+        self.baseline = self.draft.clone();
         self.conflict = false;
         Ok(())
     }
@@ -268,6 +282,7 @@ impl State {
         }
         s.draft_title = draft.title.as_str().into();
         s.section = draft.section.as_str().into();
+        s.cover = d.cover.clone();
         ui.get_stories().set_row_data(i, s.clone());
         filter(ui);
         d.persist(&self.drafts, &s.id)

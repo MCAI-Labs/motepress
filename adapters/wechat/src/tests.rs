@@ -512,3 +512,7 @@ fn paper_tutorial_footer_is_opt_in_and_requires_a_source() {
     assert!(render("[[signature]]\n\n[[tutorial]]", url).is_err());
     assert!(!render("文末", url).unwrap().preview().contains("配套实验"));
 }
+#[test]
+fn desktop_rehearsal() {
+    super::desktop::rehearse(plan()).unwrap();
+}

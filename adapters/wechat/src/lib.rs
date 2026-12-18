@@ -1,6 +1,7 @@
 //! Readback and draft WeChat adapter. Network activity is explicit.
 mod api;
 mod batch;
+pub mod desktop;
 pub use batch::BatchSession;
 pub use sync::SyncReport;
 mod layout;
@@ -24,6 +25,8 @@ pub use sync::sync;
 
 #[derive(Serialize, Deserialize, Default)]
 struct Progress {
+    #[serde(default)]
+    media_fingerprint: Option<String>,
     urls: Vec<String>,
     cover: Option<String>,
     pending: bool,
@@ -176,6 +179,7 @@ pub fn save(plan: &Plan, workspace: &Path, account: &str, expected: &str) -> Res
 
 fn execute(api: &impl Api, plan: &Plan, workspace: &Path, app: &str, expected: &str) -> Result<()> {
     let (_lock, path, mut progress) = receipt(plan, workspace, app)?;
+    progress.media_fingerprint = Some(media_hash(plan));
     let found = inspect(api, expected, &plan.title)?;
     if let Some(id) = &progress.id {
         let payload = plan.payload(
@@ -249,6 +253,15 @@ fn load_progress(path: &Path) -> Result<Progress> {
     } else {
         Ok(Progress::default())
     }
+}
+
+fn media_hash(plan: &Plan) -> String {
+    let mut h = Sha256::new();
+    h.update(Sha256::digest(&plan.cover.data));
+    for photo in &plan.images {
+        h.update(Sha256::digest(&photo.data));
+    }
+    format!("{:x}", h.finalize())
 }
 
 fn receipt_name(plan: &Plan) -> Result<String> {

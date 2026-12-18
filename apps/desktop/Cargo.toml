@@ -15,7 +15,7 @@ serde.workspace = true
 serde_json.workspace = true
 time = { version = "0.3", features = ["parsing", "macros"] }
 tempfile.workspace = true
-slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software"] }
+slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit","unstable-winit-030", "renderer-software"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 comrak.workspace = true
 motepress-core.workspace = true
@@ -23,6 +23,7 @@ motepress-theme.workspace = true
 motepress-render.workspace = true
 motepress-wechat.workspace = true
 url = "2"
+sha2 = "0.10"
 
 [build-dependencies]
 slint-build = { version = "1.19.1", default-features = false, features = ["compat-1-18"] }

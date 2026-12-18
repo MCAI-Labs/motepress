@@ -1,12 +1,26 @@
 use super::*;
 use std::time::Duration;
 pub fn editions(state: &State, out: &Path) -> Result<()> {
+    let bytes = include_bytes!("../../../examples/diamond.png");
+    let key = assets::store(&state.drafts, bytes, true)?;
+    ensure!(
+        assets::store(&state.drafts, bytes, true)? == key,
+        "duplicate file"
+    );
+    ensure!(state.remote.is_none(), "online verification prohibited");
+    let catalog = catalog::load(&state.workspace, &state.library)?;
     for (id, doc) in &state.docs {
         let mut d = doc.draft.clone();
+        if catalog.rows.iter().any(|r| r.id == *id && !r.at.is_empty()) {
+            ensure!(
+                remote::allowed(state, id, &d).is_err(),
+                "scheduled write allowed"
+            );
+        }
         for (i, (key, _)) in motepress_theme::THEMES.iter().enumerate() {
             d.theme = i as i32;
             let html = edition::generate(
-                &state.library,
+                (&state.library, &state.drafts),
                 id,
                 &d,
                 state.avatar.as_deref(),
@@ -18,7 +32,7 @@ pub fn editions(state: &State, out: &Path) -> Result<()> {
         }
         if doc.cover.size().width > 0 && !d.author.is_empty() {
             let html = edition::generate(
-                &state.library,
+                (&state.library, &state.drafts),
                 id,
                 &d,
                 state.avatar.as_deref(),
@@ -90,7 +104,7 @@ fn step(ui: &Desktop, out: &Path, n: usize) -> Result<bool> {
             if n == 5 {
                 capture(ui, out, "workspace")?;
             }
-            let i = (n - 5) / 3;
+            let i = (n - 5) / 6;
             let Some(s) = stories.row_data(i) else {
                 ensure!(n < 120, "automatic refresh timed out");
                 if ui.get_revision() == 0 {
@@ -140,7 +154,7 @@ fn step(ui: &Desktop, out: &Path, n: usize) -> Result<bool> {
                 );
                 return Ok(true);
             };
-            match (n - 5) % 3 {
+            match (n - 5) % 6 {
                 0 => {
                     ensure!(s.local, "verification requires a local manuscript");
                     if !s.at.is_empty() {
@@ -179,7 +193,7 @@ fn step(ui: &Desktop, out: &Path, n: usize) -> Result<bool> {
                         "copy mismatch"
                     );
                 }
-                _ => {
+                2 => {
                     ensure!(
                         ui.get_blocks().row_data(0).context("empty")?.body == "中文编辑验证",
                         "preview mismatch"
@@ -193,6 +207,63 @@ fn step(ui: &Desktop, out: &Path, n: usize) -> Result<bool> {
                         ui.get_blocks().iter().filter(|b| b.kind == 3).count(),
                         s.cover.size().width
                     );
+                    ui.set_page(9);
+                }
+                3 => {
+                    let media = ui.get_media();
+                    let pos = media
+                        .iter()
+                        .position(|m| m.usage == "共享素材")
+                        .context("missing shared image")?;
+                    ui.set_asset_index(pos as i32);
+                    ui.invoke_history_action(0, "".into());
+                    ui.invoke_media_action(1);
+                    ensure!(
+                        ui.get_media().row_data(pos).unwrap().usage == "当前封面",
+                        "cover not selected"
+                    );
+                    ui.invoke_media_action(2);
+                    ensure!(
+                        ui.get_markdown()
+                            .contains(media.row_data(pos).unwrap().key.as_str()),
+                        "image not inserted"
+                    );
+                    capture(ui, out, &format!("media-{i}"))?;
+                    ui.set_page(10);
+                }
+                4 => {
+                    let key = ui
+                        .get_versions()
+                        .iter()
+                        .find(|v| v.label.contains("手动"))
+                        .context("snapshot missing")?
+                        .key;
+                    ui.invoke_history_action(1, key.clone());
+                    ensure!(
+                        ui.get_diff().contains("封面") && ui.get_diff().contains("正文"),
+                        "diff missing"
+                    );
+                    capture(ui, out, &format!("history-{i}"))?;
+                    ui.invoke_history_action(2, key.clone());
+                    ensure!(ui.get_restore_ready(), "no confirmation");
+                    ui.invoke_history_action(2, key);
+                    ensure!(
+                        !ui.get_restore_ready()
+                            && !ui.get_markdown().contains("![](img-")
+                            && ui.get_markdown().starts_with("# 中文编辑验证"),
+                        "restore failed"
+                    );
+                    ui.set_page(11);
+                }
+                _ => {
+                    ui.invoke_wechat(0);
+                    ensure!(
+                        ui.get_wx_detail().contains("离线演练通过"),
+                        "rehearsal failed: {}",
+                        ui.get_wx_detail()
+                    );
+                    capture(ui, out, &format!("wechat-{i}"))?;
+                    println!("{} assets, history, draft rehearsal OK", s.id);
                 }
             }
         }
