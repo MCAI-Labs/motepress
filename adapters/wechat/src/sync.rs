@@ -79,6 +79,30 @@ pub(super) fn reconcile(
     witness: &str,
     revision: Option<&str>,
 ) -> Result<String> {
+    Ok(run(api, plan, workspace, app, witness, revision, false)?.summary)
+}
+
+#[derive(Serialize, Debug)]
+pub struct SyncReport {
+    pub status: &'static str,
+    pub text_matches: bool,
+    pub images: usize,
+    pub comments: &'static str,
+    pub changed_before: Vec<String>,
+    pub revision: Option<String>,
+    #[serde(skip)]
+    summary: String,
+}
+
+pub(super) fn run(
+    api: &impl Api,
+    plan: &Plan,
+    workspace: &Path,
+    app: &str,
+    witness: &str,
+    revision: Option<&str>,
+    batch: bool,
+) -> Result<SyncReport> {
     let (_lock, path, _) = receipt(plan, workspace, app)?;
     let folder = path.parent().unwrap();
     let ids = inspect(api, witness, &plan.title)?;
@@ -107,6 +131,16 @@ pub(super) fn reconcile(
             target["content"] = json!(minimal);
         }
     }
+    if batch
+        && same_text
+        && target
+            .as_object()
+            .unwrap()
+            .iter()
+            .any(|(k, v)| k != "content" && before[k] != *v)
+    {
+        target["content"] = before["content"].clone();
+    }
     let digest = Sha256::digest(serde_json::to_vec(&(app, id, &before, &target))?);
     let stamp = format!("{digest:x}");
     let changed: Vec<_> = target
@@ -131,11 +165,37 @@ pub(super) fn reconcile(
         same_text,
         changed.join(", ")
     );
+    let current = Comments::read(&before)?;
+    let outcome = |status, summary, revision| SyncReport {
+        status,
+        summary,
+        revision,
+        images: plan.images.len(),
+        text_matches: same_text || status == "updated",
+        comments: if status == "updated" {
+            plan.comments.unwrap_or(current)
+        } else {
+            current
+        }
+        .label(),
+        changed_before: changed.iter().map(|s| s.to_string()).collect(),
+    };
     if changed.is_empty() {
-        return Ok(format!("{summary} · already current"));
+        return Ok(outcome(
+            "current",
+            format!("{summary} · already current"),
+            None,
+        ));
+    }
+    if batch && same_text && changed == ["content"] {
+        return Ok(outcome("markup_or_spacing", summary, None));
     }
     let Some(token) = revision else {
-        return Ok(format!("{summary} · read only · --apply-revision {stamp}"));
+        return Ok(outcome(
+            "review",
+            format!("{summary} · read only · --apply-revision {stamp}"),
+            Some(stamp),
+        ));
     };
     ensure!(token == stamp, "revision changed; repeat read-only check");
     let mut backup = tempfile::Builder::new()
@@ -155,9 +215,13 @@ pub(super) fn reconcile(
         article(api.get(id)?)? == before,
         "draft changed before write"
     );
-    api.update(&json!({"media_id":id,"index":0,"articles":target}))
-        .context("uncertain update, read back before retrying")?;
-    let after = api.get(id)?;
+    let result = api.update(&json!({"media_id":id,"index":0,"articles":target}));
+    if let Err(err) = result
+        && (!batch || !err.is::<api::Transient>())
+    {
+        return Err(err).context("uncertain update, read back before retrying");
+    }
+    let after = api.get(id).context("check remote state before retrying")?;
     check(&after, &json!({"articles":[target]}))
         .context("update sent; readback mismatch, inspect backup")?;
     for field in ["cover_info", "show_cover_pic"] {
@@ -166,5 +230,9 @@ pub(super) fn reconcile(
             "cover settings changed; inspect backup"
         );
     }
-    Ok(format!("{summary} · updated and verified"))
+    Ok(outcome(
+        "updated",
+        format!("{summary} · updated and verified"),
+        None,
+    ))
 }

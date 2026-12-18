@@ -71,7 +71,7 @@ impl Api for Mock {
         self.updates.set(self.updates.get() + 1);
         self.remote.borrow_mut()["news_item"][0] = request["articles"].clone();
         if self.lost_response.get() {
-            bail!("timeout")
+            bail!(api::Transient)
         }
         Ok(())
     }
@@ -393,5 +393,43 @@ fn sync_preserves_editor_markup_when_deduplicating_author() {
     assert!(report.contains("byline only true"));
     run(report.split_whitespace().last()).unwrap();
     assert_eq!(m.remote.borrow()["news_item"][0]["content"], html);
+    assert_eq!(m.updates.get(), 1);
+}
+
+#[test]
+fn batch_keeps_editor_markup_and_reconciles_uncertain_writes() {
+    let mut p = plan();
+    p.comments = Some(Comments::All);
+    let m = Mock::default();
+    let d = tempfile::tempdir().unwrap();
+    execute(&m, &p, d.path(), "app", "已知草稿").unwrap();
+    let html = format!(
+        "<section>{}</section>",
+        m.remote.borrow()["news_item"][0]["content"]
+            .as_str()
+            .unwrap()
+    );
+    m.remote.borrow_mut()["news_item"][0]["content"] = json!(html);
+    let run =
+        |plan: &Plan, r: Option<&str>| sync::run(&m, plan, d.path(), "app", "已知草稿", r, true);
+    let unchanged = run(&p, None).unwrap();
+    assert_eq!(unchanged.status, "markup_or_spacing");
+    assert!(unchanged.revision.is_none());
+    p.digest = "新摘要".into();
+    let report = run(&p, None).unwrap();
+    assert_eq!(report.status, "review");
+    assert_eq!(report.changed_before, ["digest"]);
+    assert!(run(&p, Some("stale")).is_err());
+    assert_eq!(m.updates.get(), 0);
+    m.lost_response.set(true);
+    assert_eq!(
+        run(&p, report.revision.as_deref()).unwrap().status,
+        "updated"
+    );
+    assert_eq!(m.remote.borrow()["news_item"][0]["content"], html);
+    assert_eq!(
+        run(&p, report.revision.as_deref()).unwrap().status,
+        "markup_or_spacing"
+    );
     assert_eq!(m.updates.get(), 1);
 }

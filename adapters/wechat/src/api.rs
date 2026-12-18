@@ -22,10 +22,24 @@ pub(crate) struct Wechat {
     token: String,
 }
 
+#[derive(Debug)]
+pub(crate) struct Transient;
+impl std::fmt::Display for Transient {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("temporary service or network failure")
+    }
+}
+impl std::error::Error for Transient {}
+
 fn receive(req: RequestBuilder, step: &str) -> Result<Value> {
     let response = req
         .send()
-        .map_err(|_| anyhow::anyhow!("{step}: network failure, check remote state"))?;
+        .map_err(|_| Transient)
+        .with_context(|| format!("{step}: network failure, check remote state"))?;
+    if response.status().is_server_error() || response.status().as_u16() == 408 {
+        return Err(Transient)
+            .with_context(|| format!("{step}: HTTP {}", response.status().as_u16()));
+    }
     ensure!(
         response.status().is_success(),
         "{step}: HTTP {}",
@@ -36,6 +50,9 @@ fn receive(req: RequestBuilder, step: &str) -> Result<Value> {
         .map_err(|_| anyhow::anyhow!("{step}: invalid JSON response"))?;
     if let Some(code) = data.get("errcode").filter(|c| c.as_i64() != Some(0)) {
         let code = code.as_i64().context("invalid error code")?;
+        if code == -1 {
+            return Err(Transient).with_context(|| format!("{step}: WeChat busy"));
+        }
         let hint = match code {
             88000 => "account lacks comment permission",
             40164 => "check the official API IP allowlist",

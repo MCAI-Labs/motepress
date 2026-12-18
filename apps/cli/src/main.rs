@@ -1,3 +1,4 @@
+mod batch;
 mod preferences;
 mod profile;
 use anyhow::{Context, Result, ensure};
@@ -85,6 +86,8 @@ struct DraftArgs {
 
 #[derive(Subcommand)]
 enum Action {
+    /// Prepare a batch offline, or check and sync receipted drafts
+    Batch(batch::Args),
     /// Prepare an inline WeChat draft. Offline unless --save, --sync-check or --review is specified.
     Draft(Box<DraftArgs>),
     /// List bundled themes
@@ -155,6 +158,7 @@ fn read(workspace: &Path, input: &str) -> Result<Article> {
 fn main() -> Result<()> {
     let Cli { workspace, action } = Cli::parse();
     match action {
+        Action::Batch(args) => batch::run(&workspace, args)?,
         Action::Draft(mut args) => {
             let mut article = read(&workspace, &args.input)?;
             preferences::load(&mut args, &article)?;

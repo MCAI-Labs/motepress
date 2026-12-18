@@ -363,3 +363,75 @@ fn mobile_controls_stay_offline_and_out_of_drafts() {
     assert!(!mobile.contains("<script"));
     assert!(!fs::read_to_string(base).unwrap().contains("<fieldset"));
 }
+
+#[test]
+fn batch_isolates_failures_and_retries_only_selected_rows() {
+    let temp = tempfile::tempdir().unwrap();
+    let d = temp.path();
+    let path = d.join("batch.json");
+    let manifest = include_str!("../../../examples/wechat-batch.json");
+    fs::write(&path, manifest).unwrap();
+    fs::write(
+        d.join("paper-letter.md"),
+        include_str!("../../../examples/paper-letter.md"),
+    )
+    .unwrap();
+    fs::write(
+        d.join("diamond.png"),
+        include_bytes!("../../../examples/diamond.png"),
+    )
+    .unwrap();
+    let args = ["batch", "batch.json"];
+    assert!(run(d, &args, false).contains("1 failed"));
+    let report = fs::read_dir(d.join(".motepress/reports"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| p.extension().unwrap() == "json")
+        .unwrap();
+    let bytes = fs::read(&report).unwrap();
+    let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(value["complete"], true);
+    assert_eq!(value["items"][0]["status"], "failed");
+    assert_eq!(value["items"][1]["status"], "offline");
+    assert!(!value.to_string().contains("一封写给周末"));
+    fs::write(
+        d.join("wechat.md"),
+        include_str!("../../../examples/wechat.md"),
+    )
+    .unwrap();
+    let retry = run(
+        d,
+        &[
+            "batch",
+            "batch.json",
+            "--retry-failed",
+            report.to_str().unwrap(),
+        ],
+        true,
+    );
+    assert!(retry.contains("WX-DEMO") && !retry.contains("WX-001"));
+    assert_eq!(fs::read(&report).unwrap(), bytes);
+    assert!(!d.join(".motepress/wechat").exists());
+    run(
+        d,
+        &["batch", "batch.json", "--check", "--account", "other"],
+        false,
+    );
+    run(
+        d,
+        &[
+            "batch",
+            "batch.json",
+            "--check",
+            "--account",
+            "demo",
+            "--apply",
+            report.to_str().unwrap(),
+        ],
+        false,
+    );
+    run(d, &["batch", "batch.json", "--retries", "4"], false);
+    fs::write(path, manifest.replace("WX-001", "WX-DEMO")).unwrap();
+    assert!(run(d, &args, false).contains("duplicate article ID"));
+}

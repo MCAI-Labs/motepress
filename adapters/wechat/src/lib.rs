@@ -1,5 +1,8 @@
 //! Draft-only WeChat adapter. Network activity is explicit.
 mod api;
+mod batch;
+pub use batch::BatchSession;
+pub use sync::SyncReport;
 mod layout;
 mod review;
 mod sync;

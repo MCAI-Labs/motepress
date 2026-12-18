@@ -1,0 +1,11 @@
+{
+  "account": "demo",
+  "brand": "示例编辑部",
+  "author": "示例作者",
+  "native_author": true,
+  "comments": "all",
+  "items": [
+    {"id":"WX-DEMO","input":"wechat.md","workspace":"../.motepress","witness":"一封写给周末的实验记录"},
+    {"id":"WX-001","input":"paper-letter.md","workspace":"../.motepress","witness":"给读者的第一封信"}
+  ]
+}

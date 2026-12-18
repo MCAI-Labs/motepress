@@ -8,6 +8,8 @@
 
 For articles that already show the author under the WeChat title, run `cargo run --locked -- draft examples/paper-letter.md --native-author --avatar examples/diamond.png`. The portrait header keeps the brand and issue. Emphasis follows the reader’s text color. [Open the synthetic HTML preview](docs/previews/paper-letter.html).
 
+**v0.3.5** [Batch sync and verification reports](docs/platforms/wechat-batch.md) · Run `cargo run --locked -- batch examples/wechat-batch.json` offline. Check remote drafts explicitly, then apply reviewed changes. Transient reads have bounded retries. Writes are never automatically repeated.
+
 **v0.3.4** Run `cargo run --locked -- draft examples/wechat.md --mobile` and open the offline `*.mobile.html` file in `.motepress/previews`. Compare light and dark simulations at 360, 390 and 430 CSS pixels. Check the actual draft in WeChat before publishing.
 
 **v0.3.3** pairs [receipt-backed draft updates and a Chrome helper](docs/platforms/wechat-sync.md). Run `cargo run --locked -- draft examples/wechat.md --preferences examples/wechat-preferences.json --handoff --creation-source ai` to prepare a local task. The helper works inside the visible editor. Review agreements and save in WeChat.
