@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>创作室 · MotePress Studio</title>
+    <link rel="stylesheet" href="/editor.css" />
+    <script defer src="/editor.js"></script>
+  </head>
+  <body>
+    <header>
+      <a href="/">‹ 工作台</a><strong>MotePress <em>创作室</em></strong>
+      <select id="library" aria-label="选择文章"></select
+      ><button id="new">＋ 新建</button> <span id="saveState" role="status">打开中</span
+      ><button class="accent" id="save">保存版本</button>
+    </header>
+    <div class="notice" role="alert" id="error" hidden></div>
+    <main>
+      <section class="editor">
+        <nav aria-label="创作工具">
+          <button data-tab="write">写作</button><button data-tab="media">素材</button
+          ><button data-tab="versions">历史</button><button data-tab="draft">微信草稿</button
+          ><button data-tab="schedule">排期</button><button data-tab="channels">渠道</button
+          ><button data-tab="settings">设置</button>
+        </nav>
+        <div id="panes">
+          <section id="write">
+            <div class="fields">
+              <label>编号<input id="id" maxlength="80" placeholder="AI-002" /></label
+              ><label>作者<input id="author" /></label><label>品牌<input id="brand" /></label>
+            </div>
+            <input id="title" aria-label="标题" placeholder="给文章起个标题" />
+            <div class="tools">
+              <button data-mark="## ">H2</button><button data-mark="**" data-end="**"><b>粗体</b></button
+              ><button data-mark="> ">引用</button><button data-mark="[" data-end="](https://)">链接</button
+              ><button id="insert">＋ 插图</button><small id="count"></small>
+            </div>
+            <textarea
+              id="body"
+              aria-label="Markdown 正文"
+              spellcheck="false"
+              placeholder="从一个问题开始，写下你的 Markdown 正文…"
+            ></textarea>
+          </section>
+          <section id="media" hidden>
+            <h2>文章素材</h2>
+            <p>上传 JPEG、PNG 或 WebP。图片只保存在创作目录，设为封面不会插入正文。</p>
+            <label class="check"
+              ><input id="compress" type="checkbox" checked /> 等比压缩至最长边 1920 像素，使用 JPEG
+              白底</label
+            >
+            <input type="file" id="upload" accept="image/png,image/jpeg,image/webp" multiple />
+            <div id="gallery"></div>
+          </section>
+          <section id="versions" hidden>
+            <h2>版本对比</h2>
+            <p>选择要对比的版本。恢复后会另存新版本，当前稿件仍可找回。</p>
+            <div class="tools">
+              <select id="history" aria-label="历史版本"></select
+              ><button id="compare">比较差异</button><button id="restore">恢复此版</button>
+            </div>
+            <pre id="diff"></pre>
+          </section>
+          <section id="draft" hidden>
+            <h2>微信公众号</h2>
+            <p>使用「纸上来信」生成微信专用排版。切换右侧主题可返回通用预览。</p>
+            <label>原文链接<input id="source" type="url" placeholder="https://example.org/story/" /></label>
+            <button data-op="draft" class="accent">生成离线草稿</button>
+            <h3>同步已有原草稿</h3>
+            <p id="remote"></p>
+            <button data-op="wechat" disabled>回读并比较原草稿</button>
+            <p>仅更新已有回执的草稿，沿用原图。先核对差异，再确认更新。遇到结果不明，请回微信后台核实。</p>
+          </section>
+          <section id="schedule" hidden>
+            <h2>计划发表</h2>
+            <label>北京时间<input id="at" type="datetime-local" /></label>
+            <label class="check"><input id="notify" type="checkbox" /> 群发通知给全部关注用户</label>
+            <button data-op="schedule" class="accent">检查排期和稿件</button>
+            <h3>创作目录中的时间意向</h3>
+            <p id="agenda"></p>
+            <h3>扫码交接</h3>
+            <ol>
+              <li>核对文章、日期、通知和受众，确认微信后台没有重复预约。</li>
+              <li>下载预检后的任务文件，在微信原稿页面使用 MotePress 扩展载入。</li>
+              <li>检查扩展比对结果，核对微信弹窗并由本人扫码。回到工作台查看预约记录。</li>
+            </ol>
+            <p>工作台不会提交、取消或变更预约。计划时间与通知选项只保存在本地版本中。</p>
+          </section>
+          <section id="channels" hidden>
+            <h2>三渠道同步</h2>
+            <p>
+              生成微信预览、GitHub 教程和 Zola 页面。先看文件差异，再切换本地版本。不会推送仓库或部署网站。
+            </p>
+            <div class="fields">
+              <label>渠道编号<input id="slug" placeholder="AI-002" /></label
+              ><label>组织<input id="owner" /></label><label>仓库<input id="repo" /></label>
+            </div>
+            <label>教程目录<input id="lesson" placeholder="lessons/ai-002" /></label
+            ><label>源码提交号<input id="revision" maxlength="40" placeholder="40 位 Git SHA" /></label
+            ><label>网站根地址<input id="site" placeholder="https://example.org/" /></label>
+            <label>中文摘要<textarea id="summary"></textarea></label
+            ><label>English summary<textarea id="english"></textarea></label>
+            <button data-op="channels" class="accent">比较三渠道差异</button>
+          </section>
+          <section id="settings" hidden>
+            <h2>工作空间</h2>
+            <p id="desk"></p>
+            <p>
+              工作台读取排期和稿件库。编辑只写入独立创作目录。通过启动参数选择目录，关闭终端服务后可切换配置。
+            </p>
+            <label
+              >自动保存延时<select id="delay">
+                <option value="1000">1 秒</option>
+                <option value="3000">3 秒</option>
+                <option value="5000">5 秒</option>
+              </select></label
+            >
+            <label class="check"><input type="checkbox" id="alerts" checked /> 每 30 秒检查工作空间异常</label
+            ><button id="preferences">保存工作空间偏好</button> <span id="savedPrefs"></span>
+            <p>保存自动保存延时、提醒开关、手机宽度和图片压缩选项。</p>
+            <button id="export">导出稿件与素材 JSON</button>
+            <h3>运行状态</h3>
+            <p id="health" role="status"></p>
+            <a href="/">返回工作台查看验收详情</a>
+          </section>
+          <section id="report" hidden>
+            <pre id="message"></pre>
+            <button id="apply" class="accent" hidden></button
+            ><button id="download" hidden>下载扩展任务</button>
+          </section>
+        </div>
+      </section>
+      <section class="preview">
+        <div class="tools">
+          <select id="theme" aria-label="预览模板">
+            <option value="paper-letter">纸上来信</option>
+            <option value="blue-lab">蓝色实验室</option>
+            <option value="terminal-night">终端之夜</option>
+            <option value="jade-minimal">青玉简约</option>
+            <option value="comic-story">漫画故事</option>
+          </select>
+          <select id="width" aria-label="手机宽度">
+            <option>360</option>
+            <option selected>390</option>
+            <option>430</option></select
+          ><button id="dark" aria-pressed="false">深色</button>
+        </div>
+        <div id="phone"><iframe sandbox title="手机排版预览"></iframe></div>
+        <small id="previewState" role="status">本地模拟预览</small>
+      </section>
+    </main>
+  </body>
+</html>

@@ -1,4 +1,5 @@
 mod catalog;
+mod desk;
 mod home;
 mod ui;
 use anyhow::{Result, ensure};
@@ -15,7 +16,7 @@ use clap::Parser;
 use std::{path::PathBuf, sync::Arc};
 
 #[derive(Parser)]
-#[command(version, about = "Read-only MotePress Studio on IPv4 loopback")]
+#[command(version, about = "MotePress Studio on IPv4 loopback")]
 struct Args {
     #[arg(long, default_value = ".motepress")]
     workspace: PathBuf,
@@ -25,6 +26,12 @@ struct Args {
     /// Read visible appointment rows from the open WeChat home tab on macOS.
     #[arg(long)]
     chrome_home: bool,
+    /// Opt into editing in a separate private directory.
+    #[arg(long)]
+    desk: Option<PathBuf>,
+    /// Explicitly enable updates to existing drafts with local receipts.
+    #[arg(long, requires = "desk")]
+    wechat_config: Option<PathBuf>,
     /// Use 0 to let the OS choose a free port.
     #[arg(long, default_value_t = 7310)]
     port: u16,
@@ -33,6 +40,7 @@ struct Sources {
     live: PathBuf,
     library: PathBuf,
     chrome: bool,
+    desk: Option<desk::Desk>,
 }
 type Root = Arc<Sources>;
 async fn guard(State(host): State<String>, req: Request, next: Next) -> Response {
@@ -48,6 +56,21 @@ async fn guard(State(host): State<String>, req: Request, next: Next) -> Response
     {
         return StatusCode::FORBIDDEN.into_response();
     }
+    if req.uri().path() == "/edit"
+        && req.method() == axum::http::Method::POST
+        && (req
+            .headers()
+            .get(header::ORIGIN)
+            .and_then(|v| v.to_str().ok())
+            != Some(&format!("http://{host}"))
+            || req
+                .headers()
+                .get("x-motepress")
+                .is_none_or(|v| v != "editor"))
+    {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let editor = req.uri().path() == "/editor";
     let preview = req.uri().path().starts_with("/preview/");
     let mut r = next.run(req).await;
     let h = r.headers_mut();
@@ -63,6 +86,8 @@ async fn guard(State(host): State<String>, req: Request, next: Next) -> Response
     );
     h.insert("content-security-policy",HeaderValue::from_static(if preview{
         "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"
+    }else if editor{
+        "default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; img-src data:; frame-src 'self' about:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
     }else{
         "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data:; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
     }));
@@ -74,7 +99,7 @@ async fn index(State(root): State<Root>) -> Result<Html<String>, StatusCode> {
         if root.chrome {
             home::read(&mut data);
         }
-        Some(Html(ui::render(data)))
+        Some(Html(ui::page(data, root.desk.is_some())))
     })
     .await
     .ok()
@@ -132,7 +157,7 @@ async fn preview(
     .ok_or(StatusCode::NOT_FOUND)
 }
 fn app(root: Sources, host: String) -> Router {
-    Router::new()
+    let router = Router::new()
         .route("/", get(index))
         .route("/asset/{id}/{n}", get(picture))
         .route("/preview/{id}/{theme}", get(preview))
@@ -153,7 +178,13 @@ fn app(root: Sources, host: String) -> Router {
                     include_str!("studio.js"),
                 )
             }),
-        )
+        );
+    let router = if root.desk.is_some() {
+        desk::routes(router)
+    } else {
+        router
+    };
+    router
         .with_state(Arc::new(root))
         .layer(middleware::from_fn_with_state(host, guard))
 }
@@ -174,7 +205,12 @@ async fn main() -> Result<()> {
         !args.chrome_home || cfg!(target_os = "macos"),
         "--chrome-home requires macOS"
     );
+    let desk = args
+        .desk
+        .map(|dir| desk::Desk::open(dir, &live, &library, args.wechat_config))
+        .transpose()?;
     let root = Sources {
+        desk,
         live,
         library,
         chrome: args.chrome_home,

@@ -75,3 +75,9 @@ The [channel CLI](../platforms/channels.md) loads one portable Article, reuses t
 ### Live readback · v0.7.1
 
 The server uses the verification workspace for schedules, jobs and reports. A separate optional library supplies content only. Visible tabs request a fresh projection every 15 seconds, with one request in flight per tab. The optional macOS reader examines visible rows on existing WeChat home tabs through AppleScript. It never clicks, navigates, reads cookies, starts checks or sends messages. The browser receives a status label, never the raw account page. This is a view of the open tab, which can lag the platform.
+
+### Isolated authoring · v0.7.2–0.7.8
+
+The default router stays read-only. An explicit private desk adds an editor and a same-origin JSON endpoint. The server locks the desk, checks the previous revision and commits immutable JSON records after their content-addressed assets. Restore appends a revision. The browser sends a complete draft on save. Only use trusted single-user machines.
+
+The editor calls the sibling CLI with fixed subcommands and an isolated Markdown bundle. Channel dry runs and activations use the CLI release digest. Local plans are verified in a temporary directory before extension handoff. Only an explicit private configuration enables the existing receipted draft sync flow. No service submits a schedule or starts a verification job. See the [Studio guide](../../apps/studio/README.md).

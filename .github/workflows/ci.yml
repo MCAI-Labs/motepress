@@ -29,6 +29,8 @@ jobs:
         run: |
           cargo build --locked -p motepress -p motepress-studio
           node tests/chrome/studio-browser.mjs
+      - name: Exercise the isolated Studio editor in Chrome
+        run: node tests/chrome/editor-browser.mjs
       - name: Follow the README
         run: |
           cargo build --locked

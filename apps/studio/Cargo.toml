@@ -22,5 +22,4 @@ motepress-theme.workspace = true
 motepress-render.workspace = true
 base64.workspace = true
 url = "2"
-[dev-dependencies]
 tempfile.workspace = true

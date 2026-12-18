@@ -67,7 +67,7 @@ fn calendar() -> impl IntoView + use<> {
     <div class="week">{["一","二","三","四","五","六","日"].into_iter().map(|d|view!{<span>{d}</span>}).collect_view()}</div>
     <div id="days"></div><div class="legend"><i></i>"有排期"<span>"北京时间"</span></div></section>}
 }
-fn dashboard(data: Catalog) -> impl IntoView + use<> {
+fn dashboard(data: Catalog, editing: bool) -> impl IntoView + use<> {
     let rows = &data.rows;
     let now = &data.now;
     let scheduled = rows
@@ -109,10 +109,10 @@ fn dashboard(data: Catalog) -> impl IntoView + use<> {
      <aside>
        <div class="logo"><svg viewBox="0 0 36 36" aria-hidden="true"><path fill="#ff873c" d="M2 5L17 11V33L2 27Z"/><path fill="#fff" d="M20 11L34 5V27L20 33Z"/><path fill="#ffbd78" d="M11 2L24 5L18 8Z"/></svg><span>"MotePress"<small>"STUDIO"</small></span></div>
        <nav>{nav.into_iter().map(|(key,name)|view!{<button data-go=key>{icon(key)}{name}</button>}).collect_view()}</nav>
-       <footer>{icon("desktop")}<div>"本机工作空间"<small>"v"{env!("CARGO_PKG_VERSION")}" · 只读模式"</small></div></footer>
+       <footer>{icon("desktop")}<div>"本机工作空间"<small>"v"{env!("CARGO_PKG_VERSION")}{if editing{" · 隔离创作"}else{" · 只读模式"}}</small></div></footer>
      </aside>
      <main data-now=now.clone()>
-       <header><div class="workspace"><b>"M"</b>{brand}</div><div class="tools"><span id="date"></span><button id="refresh" title="重新读取本地数据" aria-label="刷新">{icon("refresh")}</button></div></header>
+       <header><div class="workspace"><b>"M"</b>{brand}</div><div class="tools">{editing.then(||view!{<a class="compose" href="/editor">"创作室"</a>})}<span id="date"></span><button id="refresh" title="重新读取本地数据" aria-label="刷新">{icon("refresh")}</button></div></header>
        <div class="wrap">
        <div class="heading"><h1 id="title">"今日概览"</h1><span class="stamp">"只读更新 · "{now[11..].to_string()}</span></div>
        {(data.invalid>0).then(||view!{<p class="warn">{data.invalid}" 条本地记录无法读取，请核对文件格式或权限。"</p>})}
@@ -167,9 +167,9 @@ fn dashboard(data: Catalog) -> impl IntoView + use<> {
      <dialog id="photo" aria-label="素材预览"><button aria-label="关闭图片" data-close="">{icon("close")}</button><img alt="素材大图"/></dialog>
     }
 }
-pub fn render(data: Catalog) -> String {
+pub fn page(data: Catalog, editing: bool) -> String {
     let owner = Owner::new();
-    let html = owner.with(|| dashboard(data).to_html());
+    let html = owner.with(|| dashboard(data, editing).to_html());
     format!(
         r#"<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MotePress Studio</title><link rel="stylesheet" href="/studio.css"><script defer src="/studio.js"></script></head><body>{html}</body></html>"#
     )

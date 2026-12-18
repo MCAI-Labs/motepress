@@ -364,7 +364,7 @@ mod tests {
         let catalog = load(root, root)?;
         assert_eq!(catalog.rows[0].state, "待核实");
         assert!(catalog.rows[0].review);
-        let html = crate::ui::render(catalog);
+        let html = crate::ui::page(catalog, false);
         for s in ["private-alias", "private=omit", "<script>probe()"] {
             assert!(!html.contains(s));
         }
