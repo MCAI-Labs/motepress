@@ -1,4 +1,5 @@
 mod batch;
+mod channels;
 mod home;
 mod preferences;
 mod profile;
@@ -89,6 +90,37 @@ struct DraftArgs {
 
 #[derive(Subcommand)]
 enum Action {
+    /// Render immutable local exports without changing the active release.
+    Build {
+        #[command(flatten)]
+        input: channels::Input,
+        /// Render all three channels (the default).
+        #[arg(long)]
+        all: bool,
+    },
+    /// Compare generated assets against the active local release.
+    Diff {
+        #[command(flatten)]
+        input: channels::Input,
+        /// Compare with a local export mirror (github/, wechat/, zola/).
+        #[arg(long)]
+        against: Option<PathBuf>,
+    },
+    /// Preview, or promote an explicitly reviewed local release.
+    Sync {
+        #[command(flatten)]
+        input: channels::Input,
+        #[command(flatten)]
+        review: channels::Review,
+    },
+    /// Check active channel revisions and local file integrity.
+    Status { id: String },
+    /// Restore the preceding set of channel revisions, locally only.
+    Rollback {
+        id: String,
+        #[command(flatten)]
+        review: channels::Review,
+    },
     /// Read-only post-publication checks. Scheduling alone never connects.
     #[command(subcommand)]
     Verify(verify::Command),
@@ -167,6 +199,17 @@ fn read(workspace: &Path, input: &str) -> Result<Article> {
 fn main() -> Result<()> {
     let Cli { workspace, action } = Cli::parse();
     match action {
+        Action::Build { input, .. } => {
+            channels::generate(&workspace, input, channels::Mode::Build)?
+        }
+        Action::Diff { input, against } => {
+            channels::generate(&workspace, input, channels::Mode::Diff(against))?
+        }
+        Action::Sync { input, review } => {
+            channels::generate(&workspace, input, channels::Mode::Sync(review))?
+        }
+        Action::Status { id } => channels::inspect(&workspace, &id, None)?,
+        Action::Rollback { id, review } => channels::inspect(&workspace, &id, Some(review))?,
         Action::Verify(command) => verify::run(&workspace, command)?,
         Action::Schedule(command) => schedule::run(&workspace, command)?,
         Action::Batch(args) => batch::run(&workspace, args)?,

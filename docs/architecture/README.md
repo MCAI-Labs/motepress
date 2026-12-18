@@ -63,3 +63,7 @@ v0.2 由 [adapters/wechat](../../adapters/wechat) 实现单账号流程，CLI �
 ### Local scheduling · v0.4.3
 
 The CLI owns the workspace lock and local plan lifecycle. The WeChat adapter computes a digest from the rendered text. A versioned JSON file transfers metadata to the active-tab extension. [Scheduling](../platforms/wechat-schedule.md) uses the platform’s visible controls. No CLI timer, background extension, remote submission or automatic cancellation is installed. The homepage readback is a separate observation and does not infer delivery.
+
+### Local releases · v0.6.5
+
+The [channel CLI](../platforms/channels.md) loads one portable Article, reuses the WeChat Plan renderer, and derives two public variants from the same Markdown. The optional public supplement never flows into a WeChat draft. Repository and site configuration stay outside the portable snapshot. A per-article lock guards staging and promotion. SHA-256 indexes select immutable directories per channel. A single local HEAD switches all three together after review. A dry run computes the same indexes in memory. The read-only publication checker lives under a separate workspace path and does not consume channel releases.

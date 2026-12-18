@@ -1,0 +1,11 @@
+{
+  "article": "paper-letter.md",
+  "owner": "example",
+  "repo": "notes",
+  "lesson": "lessons/wx-001-demo",
+  "revision": "0123456789abcdef0123456789abcdef01234567",
+  "site": "https://example.org/",
+  "summary": "记录周末实验，比较一段文字在不同宽度下的显示效果。",
+  "english": "Compare the same note at three viewport widths.",
+  "native_author": true
+}

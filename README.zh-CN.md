@@ -8,6 +8,8 @@
 
 微信原创稿已在标题下显示作者时，运行 `cargo run --locked -- draft examples/paper-letter.md --native-author --avatar examples/diamond.png`。正文顶栏保留头像、品牌和期号，强调字跟随正文配色。[查看合成示例 HTML](docs/previews/paper-letter.html)。
 
+**v0.6.5** [三渠道本地同步](docs/platforms/channels.md) · 运行 `cargo run --locked -- build WX-001 --config examples/WX-001.channels.json --all` 生成微信预览、GitHub 教程和 Zola 页面。支持文件差异检查、按渠道增量切换与回滚。全程离线。
+
 **v0.5.4** [微信发布后验收](docs/platforms/wechat-verify.md) · 已有排期后运行 `motepress verify schedule WX-001 --article examples/paper-letter.md --after 5m`。由本机调度器调用 `verify due`，分别核对发表记录、群发送达和手机模拟排版。
 
 **v0.4.3** [微信定时发表助手](docs/platforms/wechat-schedule.md) · 本地排期、检查稿件版本、辅助填写时间与通知开关、核对已有预约。正式提交和取消微信预约由本人完成。

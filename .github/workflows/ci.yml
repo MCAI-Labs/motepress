@@ -32,6 +32,8 @@ jobs:
           target/debug/motepress verify schedule WX-001 --article examples/paper-letter.md --after 5m
           target/debug/motepress verify due
           target/debug/motepress verify list | grep 'attempts 0'
+          target/debug/motepress build WX-001 --config examples/WX-001.channels.json --all
+          target/debug/motepress sync WX-001 --config examples/WX-001.channels.json --dry-run
           target/debug/motepress validate examples/first-frame.md
           target/debug/motepress import examples/first-frame.md
           target/debug/motepress preview RS-DEMO --theme paper-letter

@@ -19,3 +19,7 @@ motepress-wechat.workspace = true
 serde.workspace = true
 sha2 = "0.10"
 time = { version = "0.3", features = ["parsing", "macros"] }
+base64.workspace = true
+toml.workspace = true
+regex = "1"
+url = "2"
