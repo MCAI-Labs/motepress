@@ -63,6 +63,10 @@ export async function inspectSchedule(task, mode = "read") {
   const [day, clock] = task.at.split(" ");
   const days = [day, day.replace("-", "年").replace("-", "月") + "日"];
   if (day.slice(0, 4) === date(Date.now()).slice(0, 4)) days.push(day.slice(5).replace("-", "月") + "日");
+  for (const value of [...days]) {
+    const short = value.replace(/(^|年|月)0(?=\d[月日])/g, "$1");
+    if (short !== value) days.push(short);
+  }
   if (day === date(Date.now())) days.push("今天");
   if (day === date(Date.now() + 86400000)) days.push("明天");
   if (location.pathname === "/cgi-bin/home") {
@@ -94,17 +98,31 @@ export async function inspectSchedule(task, mode = "read") {
   }
   if (location.pathname !== "/cgi-bin/appmsg" || mode === "locate") return "请打开公众号首页或原稿编辑器。";
   if (!(when > Date.now())) return "计划已过期。";
-  const title = one(
+  // New editors mirror the title and use ProseMirror for both title and body.
+  const titles = () =>
     list(
       '#title,#js_title,input[placeholder*="标题"],textarea[placeholder*="标题"],[contenteditable=true][data-placeholder*="标题"]',
-    ),
-  );
-  const body = one(
-    list(
-      ".ProseMirror[contenteditable=true],#js_editor [contenteditable=true],#js_content[contenteditable=true]",
-    ),
-  );
-  if (text(title) !== clean(task.title) || !body || list("img", body).length !== task.images)
+    );
+  const originalTitles = titles();
+  const bodyEditor = () => {
+    const scoped = list(".rich_media_content > .ProseMirror[contenteditable=true]");
+    if (scoped.length) return one(scoped);
+    return one(
+      list(".ProseMirror[contenteditable=true],#js_editor [contenteditable=true],#js_content[contenteditable=true]")
+        .filter((e) => !originalTitles.some((t) => t.contains(e) || e.contains(t))),
+    );
+  };
+  const body = bodyEditor();
+  const sameArticle = () => {
+    const fields = titles();
+    return (
+      fields.length > 0 &&
+      fields.length === originalTitles.length &&
+      fields.every((e, i) => e === originalTitles[i] && text(e) === clean(task.title)) &&
+      body && bodyEditor() === body && list("img", body).length === task.images
+    );
+  };
+  if (!sameArticle())
     return "未识别唯一稿件或图数不符，请回查原稿。";
   const content = () => body.textContent.replace(/\s+/g, "");
   const before = content();
@@ -125,21 +143,30 @@ export async function inspectSchedule(task, mode = "read") {
         control(label) || document.createElement("div"),
       ),
     );
-  const timer = control("定时发表");
+  const timerControl = control("定时发表");
+  const timer = timerControl?.closest(".mass-send__td-setting") || timerControl;
   const notify = toggle("群发通知"),
     timed = toggle("定时发表");
   if (!timer || !timed || !notify) return "正文与图数匹配。请手动打开发表设置，再核对排期。";
-  const quota = text(control("群发通知")?.parentElement).match(/还有\s*(\d+)\s*次通知/);
   const wants = task.audience !== "none";
-  if (wants && (!quota || Number(quota[1]) === 0)) return "通知额度不足或未知，请人工核对。";
-  const dayMatches = () => days.some((d) => text(timer).split(" ").includes(d));
+  const dayMatches = () => {
+    const selected = list(".weui-desktop-form__dropdown__value", timer);
+    if (selected.length) return days.includes(text(one(selected)));
+    return days.some((d) => text(timer).split(" ").includes(d));
+  };
+  const quota = () => {
+    const label = text(control("群发通知")?.parentElement);
+    const match = label.match(/(今天|明天|(?:\d{4}年)?\d{1,2}月\d{1,2}日)?\s*还有\s*(\d+)\s*次通知/);
+    if (!match || (match[1] && !days.includes(match[1]))) return 0;
+    return Number(match[2]);
+  };
   const current = () =>
-    title.isConnected &&
-    text(title) === clean(task.title) &&
-    body.isConnected &&
+    sameArticle() &&
     content() === before &&
     names.every((e) => e.isConnected && text(e) === clean(task.brand)) &&
     timer.isConnected &&
+    toggle("定时发表") === timed &&
+    toggle("群发通知") === notify &&
     when > Date.now();
   const set = async (input, value) => {
     if (!current() || !input?.isConnected || input.disabled) return false;
@@ -149,10 +176,15 @@ export async function inspectSchedule(task, mode = "read") {
     }
     return input.checked === value && current();
   };
+  // Today's quota can be exhausted while a future day is still available.
+  const noQuota = "通知额度不足或未知，请人工核对。";
+  if (wants && dayMatches() && !quota()) return noQuota;
   if (mode === "fill") {
     if (!(await set(timed, true))) return "定时开关未就绪。";
     if (!dayMatches()) return "已开启定时，请在微信选择日期 " + day + " 后重新填写。";
+    if (wants && !quota()) return noQuota;
     if (!(await set(notify, wants))) return "通知开关未就绪，请核对设置。";
+    if (!dayMatches() || (wants && !quota())) return "请重新核对日期和通知额度。";
     if (wants && !(await set(toggle("分组通知"), group))) return "请核对分组开关。";
   }
   if (
@@ -162,10 +194,14 @@ export async function inspectSchedule(task, mode = "read") {
     (wants && toggle("分组通知")?.checked !== group)
   )
     return "定时、通知或分组开关不匹配。";
-  const time = one(list("input.weui-desktop-form__input", timer));
+  const timeField = () => one(list("input.weui-desktop-form__input", timer));
+  const time = timeField();
   if (!time || !dayMatches()) return "请在微信选择日期 " + day + " 后重新核对。";
+  const ready = () => current() && dayMatches() && timeField() === time && (!wants || quota() > 0);
+  if (!ready()) return "请重新核对稿件、日期和通知额度。";
   if (mode === "fill" && time.value !== clock) {
     time.focus();
+    if (!ready()) return "请重新核对日期和通知额度。";
     time.click();
     for (const [part, v] of [
       ["hour", clock.slice(0, 2)],
@@ -175,14 +211,14 @@ export async function inspectSchedule(task, mode = "read") {
       const option = one(
         list(".weui-desktop-picker__time__" + part + " li", timer).filter((e) => text(e) === v),
       );
-      if (!current() || !option || option.className.includes("disabled"))
+      if (!ready() || !option || option.className.includes("disabled"))
         return "时间不可选，请检查微信允许的时段。";
       option.click();
     }
     await new Promise((r) => setTimeout(r, 150));
     time.blur();
   }
-  if (!current() || time.value !== clock || !dayMatches()) return "请手动核对日期时间。";
+  if (!ready() || time.value !== clock) return "请手动核对日期时间。";
   if (!timed.checked || notify.checked !== wants || (wants && toggle("分组通知")?.checked !== group))
     return "开关状态有变化，请重新核对。";
   if (group) {
@@ -199,7 +235,7 @@ export async function inspectSchedule(task, mode = "read") {
   }
   return (
     "时间和通知设置匹配 · " +
-    (wants ? "全部关注用户，剩余 " + quota[1] + " 次" : "不通知") +
+    (wants ? "全部关注用户，剩余 " + quota() + " 次" : "不通知") +
     "。请核对作者、封面和原文，未提交。"
   );
 }

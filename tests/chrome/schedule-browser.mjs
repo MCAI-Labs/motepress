@@ -24,7 +24,7 @@ try {
   const html =
     '<span class="appmsg_account_name">测试号</span><input id="title" value="样例"><div class="ProseMirror" contenteditable="true">模拟正文<img alt="测试" style="width:20px;height:20px"></div><div>' +
     row("群发通知") +
-    '<span id="quota">今天还有1次通知次数</span></div>' +
+    '<span id="quota">2099年12月20日还有1次通知次数</span></div>' +
     row("分组通知") +
     row(
       "定时发表",
@@ -52,7 +52,7 @@ try {
   await p.locator("#quota").evaluate((e) => (e.textContent = "今天还有0次通知次数"));
   assert.match(await run("fill"), /额度不足/);
   assert.equal(await p.locator(":checked").count(), 0);
-  await p.locator("#quota").evaluate((e) => (e.textContent = "今天还有1次通知次数"));
+  await p.locator("#quota").evaluate((e) => (e.textContent = "2099年12月20日还有1次通知次数"));
   assert.match(await run("fill", { at: "2099-12-21 20:00" }), /选择日期/);
   assert.equal(await p.locator(":checked").count(), 1);
   assert.match(await run("fill"), /全部关注用户/);
@@ -60,6 +60,55 @@ try {
   assert.match(await run("fill", { audience: "group:测试组" }), /测试组/);
   assert.equal(await p.locator(":checked").count(), 3);
   assert.match(await run("fill", { audience: "none" }), /不通知/);
+  assert.equal(await p.evaluate(() => window.sent), 0);
+  // New editor: two title fields, sibling date picker and a hidden stale time.
+  await p.evaluate(() => {
+    const body = document.querySelector(".ProseMirror");
+    const wrapper = document.createElement("div");
+    wrapper.className = "rich_media_content";
+    body.replaceWith(wrapper);
+    wrapper.append(body);
+    wrapper.insertAdjacentHTML("beforebegin",
+      '<div id="js_title" class="ProseMirror" contenteditable="true">样例</div>');
+    const input = document.querySelector(".weui-desktop-form__input");
+    const control = input.parentElement;
+    const timer = document.createElement("div");
+    timer.className = "mass-send__td-setting";
+    control.replaceWith(timer);
+    timer.append(control, ...Array.from(control.children).slice(2));
+    timer.querySelector("div + div").outerHTML =
+      '<span class="weui-desktop-form__dropdown__value">今天</span><ul><li>2099年12月20日</li></ul>';
+    timer.insertAdjacentHTML("beforeend", '<input hidden class="weui-desktop-form__input" value="18:00">');
+    input.value = "17:15";
+    for (const box of document.querySelectorAll("input[type=checkbox]")) box.checked = false;
+    document.querySelector("#quota").textContent = "今天没有通知次数";
+  });
+  const mirror = p.locator("#js_title");
+  await mirror.fill("另一篇");
+  assert.match(await run("fill"), /未识别/);
+  await mirror.fill("样例");
+  await p.evaluate(() => {
+    const wrapper = document.querySelector(".rich_media_content");
+    wrapper.after(wrapper.cloneNode(true));
+  });
+  assert.match(await run("fill"), /未识别/);
+  await p.locator(".rich_media_content").last().evaluate((e) => e.remove());
+  assert.equal(await p.locator(":checked").count(), 0);
+  assert.match(await run("fill"), /选择日期/);
+  assert.equal(await p.locator(":checked").count(), 1);
+  await p.locator(".weui-desktop-form__dropdown__value").evaluate((e) => (e.textContent = "2099年12月20日"));
+  await p.locator("#quota").evaluate((e) => (e.textContent = "今天还有1次通知次数"));
+  assert.match(await run("fill"), /额度不足/);
+  await p.locator("#quota").evaluate((e) => (e.textContent = "2099年12月20日还有1次通知次数"));
+  await p.locator(".weui-desktop-picker__time__hour li").evaluate((e) => {
+    e.addEventListener("click", () => (document.querySelector("#js_title").innerText = "换稿"), { once: true });
+  });
+  assert.match(await run("fill"), /不可选/);
+  assert.equal(await p.locator(".weui-desktop-form__input:visible").inputValue(), "20:15");
+  await mirror.fill("样例");
+  assert.match(await run("fill"), /全部关注用户/);
+  assert.match(await run("read"), /时间和通知设置匹配/);
+  assert.equal(await p.locator(".weui-desktop-form__input:visible").inputValue(), "20:00");
   assert.equal(await p.evaluate(() => window.sent), 0);
   await p.goto("https://mp.weixin.qq.com/cgi-bin/home");
   await p.setContent(`<div class="acount_box-nickname">测试号</div><ul class="weui-desktop-timer__list"><li>
@@ -74,6 +123,21 @@ try {
   });
   assert.match(await run("read"), /^已预约/);
   assert.match(await run("locate"), /尚未取消/);
+  assert.equal(await p.evaluate(() => window.cancelled), false);
+  await p.evaluate(() => {
+    const row = document.querySelector(".weui-desktop-timer__list li");
+    for (const title of ["另一篇", "第三篇"]) {
+      const copy = row.cloneNode(true);
+      copy.querySelector("a").textContent = title;
+      row.before(copy);
+    }
+  });
+  assert.match(await run("read"), /^已预约/);
+  await p.evaluate(() => {
+    const row = document.querySelector(".weui-desktop-timer__list li:last-child");
+    row.after(row.cloneNode(true));
+  });
+  assert.match(await run("locate"), /同名预约/);
   assert.equal(await p.evaluate(() => window.cancelled), false);
   console.log("Chrome fixture passed");
 } finally {

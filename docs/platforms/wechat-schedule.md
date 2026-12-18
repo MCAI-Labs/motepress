@@ -1,4 +1,4 @@
-# 微信定时发表助手 · v0.4.0–0.4.3
+# 微信定时发表助手 · Chrome 扩展 v0.4.4
 
 ## 1. 本地计划
 
@@ -18,10 +18,12 @@ cargo run --locked -- schedule check examples/paper-letter.md
 ## 2. 微信后台
 
 1. 在 Chrome 扩展管理页加载或重新加载本仓库 extensions/wechat。现有草稿任务与排期任务分别使用 schema 1 和 2。
-2. 刷新微信公众平台首页，选择排期文件，使用「只读核对」。遇到同名预约先查清，不能仅凭首页未展示就重复提交。跨设备操作需要人工协调。
+2. 刷新微信公众平台首页，有「显示全部」时先展开预约列表，选择排期文件，使用「只读核对」。遇到同名预约先查清，不能仅凭首页未展示就重复提交。跨设备操作需要人工协调。
 3. 在单篇原稿编辑器手动打开发表设置。确认账号、文章和受众，点击辅助填写。助手开启定时并检查日期，日期不符时在微信选择日期后再运行。助手辅助设置时分、群发与分组开关。分组名称须人工选择并核实。额度、选择器或正文无法确认时停止，检查已改变的开关再继续。
 4. 人工确认最终界面，包括时间、受众、通知次数和原创信息。正式提交和扫码均由本人操作。发生超时不要重试提交，先刷新首页核对预约时间和通知状态。首页不能证明具体分组、正文版本或实际送达。
 5. 要取消已确认的预约，在首页选对应任务并点「标出取消入口」。助手仅定位唯一匹配的入口。请本人按微信提示操作并核实取消结果。若入口不唯一、超时或列表未加载，先核查微信记录。
+
+扩展兼容单标题和双标题编辑器。所有可见标题都必须与计划一致，正文必须唯一。若今天没有通知次数，可先开启定时，在微信选择目标日期，等该日额度更新后再点辅助填写。日期下拉列表里出现目标日期不代表已经选中。填写过程中如标题、正文、图数或时间控件发生变化，重新核对后再继续。升级扩展无需重建已有预约。
 
 ## 3. 本地归档
 
@@ -33,4 +35,4 @@ cargo run --locked -- schedule cancel WX-001 --local-only
 
 ## 4. Offline verification
 
-Run `cargo test --workspace --locked` and `node --test tests/chrome/*.test.mjs`. For the optional browser fixture, install playwright-core 1.56.1 in an isolated checkout with Chrome available and run `node tests/chrome/schedule-browser.mjs`. The synthetic editor intercepts navigation and counts publish and cancel clicks. No live account is required.
+Run `cargo test --workspace --locked` and `node --test tests/chrome/*.test.mjs`. CI also runs the browser fixture. To reproduce it locally, install playwright-core 1.56.1 in an isolated checkout with Chrome available and run `node tests/chrome/schedule-browser.mjs`. The synthetic editor intercepts navigation and counts publish and cancel clicks. No live account is required.
