@@ -35,6 +35,9 @@ struct DraftArgs {
     /// Paper Letter: keep the native WeChat author and omit the name from the portrait header.
     #[arg(long)]
     native_author: bool,
+    /// Also write a switchable mobile HTML preview
+    #[arg(long)]
+    mobile: bool,
     /// Optional local JPEG or PNG byline portrait
     #[arg(long)]
     avatar: Option<PathBuf>,
@@ -156,6 +159,7 @@ fn main() -> Result<()> {
             let mut article = read(&workspace, &args.input)?;
             preferences::load(&mut args, &article)?;
             let DraftArgs {
+                mobile,
                 sync_check,
                 apply_revision,
                 handoff,
@@ -205,6 +209,13 @@ fn main() -> Result<()> {
             let path = workspace
                 .join("previews")
                 .join(format!("{}-{theme}-wechat.html", article.meta.id));
+            if mobile {
+                save(
+                    &path.with_extension("mobile.html"),
+                    plan.mobile_preview().as_bytes(),
+                    true,
+                )?;
+            }
             save(&path, plan.preview().as_bytes(), true)?;
             println!(
                 "{} · {} · cover {} B · body images {:?} B",

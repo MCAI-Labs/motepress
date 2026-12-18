@@ -348,12 +348,26 @@ impl Plan {
         }
     }
     pub fn preview(&self) -> String {
+        self.render_preview(false)
+    }
+    pub fn mobile_preview(&self) -> String {
+        self.render_preview(true)
+    }
+    fn render_preview(&self, mobile: bool) -> String {
         let author = if self.portrait_header {
             String::new()
         } else {
             format!("<p>{}</p>", escape(&self.author))
         };
         let html = self.fill(&self.images.iter().map(Picture::uri).collect::<Vec<_>>());
+        if mobile {
+            return format!(
+                r#"{}<img alt="封面预览" src="{}"><h1>{}</h1>{author}{html}</main></html>"#,
+                include_str!("mobile.html"),
+                self.cover.uri(),
+                escape(&self.title)
+            );
+        }
         format!(
             r#"<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:"><title>{}</title><style>{}</style><body style="max-width:420px;margin:auto"><img style="width:100%" alt="封面预览" src="{}"><h1 style="font-size:22px">{}</h1>{author}{html}</body></html>"#,
             escape(&self.title),

@@ -330,3 +330,36 @@ fn chrome_handoff_is_minimal_and_bound_to_profile() {
         false,
     );
 }
+
+#[test]
+fn mobile_controls_stay_offline_and_out_of_drafts() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    fs::write(
+        d.join("demo.md"),
+        include_str!("../../../examples/wechat.md"),
+    )
+    .unwrap();
+    fs::write(
+        d.join("diamond.png"),
+        include_bytes!("../../../examples/diamond.png"),
+    )
+    .unwrap();
+    assert!(run(d, &["draft", "demo.md", "--mobile"], true).contains("Offline"));
+    let base = d.join(".motepress/previews/WX-DEMO-paper-letter-wechat.html");
+    let mobile = fs::read_to_string(base.with_extension("mobile.html")).unwrap();
+    for label in [
+        "360",
+        "390",
+        "430",
+        "浅色",
+        "深色",
+        "data:image/",
+        "default-src 'none'",
+        "给读者的第一封信",
+    ] {
+        assert!(mobile.contains(label));
+    }
+    assert!(!mobile.contains("<script"));
+    assert!(!fs::read_to_string(base).unwrap().contains("<fieldset"));
+}

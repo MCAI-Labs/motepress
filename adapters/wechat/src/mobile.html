@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
+<title>MotePress · 手机预览</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#edf0f4;color:#202e42;font:15px/1.6 system-ui,sans-serif}
+nav{display:flex;align-items:center;justify-content:center;gap:12px 24px;flex-wrap:wrap;background:#11213a;color:white;padding:16px;position:sticky;top:0;z-index:1}
+b{letter-spacing:.04em}b span{color:#ffad68}
+fieldset{border:0;margin:0;padding:3px;background:#243755;border-radius:10px;display:flex;font-size:14px}
+label{position:relative;padding:6px 14px;cursor:pointer;border-radius:8px}
+input{opacity:0;position:absolute;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
+label:has(:checked){background:#fff4e6;color:#703914;font-weight:600}
+label:focus-within{outline:2px solid #ffa968}
+aside{text-align:center;margin:16px auto;color:#56657a;font-size:13px}
+main{width:390px;max-width:100%;margin:0 auto 40px;box-shadow:0 8px 32px #12284519;background:white;color:#202124;overflow-wrap:anywhere;line-height:normal;font-family:serif}
+body:has(#small:checked) main{width:360px}
+body:has(#large:checked) main{width:430px}
+main>img{display:block;width:100%}
+h1{font:600 22px/1.4 system-ui;margin:20px 16px 10px}
+main>p{font:14px system-ui;margin:0 16px 18px}
+body:has(#night:checked){background:#101824}
+body:has(#night:checked) aside{color:#c1cbd8}
+body:has(#night:checked) main{background:#191919;color:#eee;color-scheme:dark}
+body:has(#night:checked) main>section{background:#212121!important;color:#ead8c8!important}
+body:has(#night:checked) :is(blockquote,p[style*=background]){background:#342d29!important}
+body:has(#night:checked) main>section :is(a,code,strong,h2,span,section)[style*="color:"]{color:inherit!important}
+</style>
+<nav><b>Mote<span>Press</span>　手机预览</b>
+<fieldset aria-label="宽度"><label><input id="small" type="radio" name="size">360</label><label><input type="radio" name="size" checked>390</label><label><input id="large" type="radio" name="size">430</label></fieldset>
+<fieldset aria-label="外观"><label><input type="radio" name="mode" checked>浅色</label><label><input id="night" type="radio" name="mode">深色</label></fieldset></nav>
+<aside>离线模拟 · 窄屏自动适配 · 请在微信中确认最终效果</aside>
+<main>
