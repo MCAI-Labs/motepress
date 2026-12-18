@@ -85,3 +85,5 @@ The editor calls the sibling CLI with fixed subcommands and an isolated Markdown
 ### Native Desktop
 
 [Desktop](../../apps/desktop/README.md) and Web Studio share the read-only Rust projection in `crates/catalog`. The Slint window renders local Markdown blocks and embedded assets. Its only editable documents are independent Markdown copies. No HTTP listener, WeChat client or scheduler is required.
+
+Desktop 0.8.0 reads an optional local JSON profile. One background reader loads the catalog at a time, every five seconds. The UI thread applies complete snapshots by article ID and retains the editor buffer on refresh. A failed refresh marks the last snapshot stale. The reader never starts verification jobs.

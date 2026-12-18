@@ -46,6 +46,10 @@ component Action inherits Rectangle {
 }
 export component Desktop inherits Window {
     title: "MotePress Desktop";
+    icon: @image-url("icon.svg");
+    in property<bool> busy;
+    in property<bool> stale;
+    in property<int> revision;
     preferred-width: 1240px;
     preferred-height: 800px;
     min-width: 1100px;
@@ -80,10 +84,7 @@ export component Desktop inherits Window {
                 padding: 18px; padding-top: 34px; spacing: 8px;
                 HorizontalLayout {
                     height: 46px; spacing: 10px;
-                    Rectangle {
-                        width: 42px; height: 42px; border-radius: 13px; background: #ff9047;
-                        Label { text:"M"; font-size: 26px; font-weight: 900; color: #102139; horizontal-alignment: center; }
-                    }
+                    Image { source: @image-url("icon.svg"); width: 46px; height: 46px; image-fit: contain; }
                     VerticalLayout {
                         Label { text:"MotePress"; font-size: 21px; color: white; font-weight: 800; }
                         Label { text:"D E S K T O P"; color: #a4bad1; font-size: 11px; }
@@ -107,7 +108,7 @@ export component Desktop inherits Window {
                     }
                 }
                 Action { caption: root.dark ? "切换浅色模式" : "切换深色模式"; rail: true; tap => { root.dark = !root.dark; } }
-                Action { caption: "关于   /   v0.7.9"; rail: true; active: root.page == 3; tap => { root.page = 3; } }
+                Action { caption: "关于   /   v0.8.0"; rail: true; active: root.page == 3; tap => { root.page = 3; } }
             }
         }
         VerticalLayout {
@@ -115,14 +116,18 @@ export component Desktop inherits Window {
             HorizontalLayout {
                 height: 68px; spacing: 14px;
                 VerticalLayout {
-                    Note { text:"MOTEPRESS    /    本地创作室"; color: Colors.accent; font-weight: 700; }
+                    Note { text:"MOTEPRESS    /    本地创作室    ·    北京时间"; color: Colors.accent; font-weight: 700; }
                     Label {
                         text: root.page == 0 ? "发布日历" : root.page == 2 ? "自动验收" : root.page == 3 ? "关于 MotePress" : root.stories[root.current].title;
                         font-size: 26px; font-weight: 800;
                     }
                 }
-                Note { text: "北京时间   " + root.now; width: 198px; }
-                Action { caption: "刷新状态"; width: 96px; tap => { root.refresh(); } }
+                VerticalLayout {
+                    width: 236px; alignment: center; spacing: 5px;
+                    Note { text:root.stale ? "刷新异常 · 数据可能过期" : "本地工作区   /   每 5 秒刷新"; color: root.stale ? Colors.accent : Colors.quiet; }
+                    Note { text:"上次读取   " + root.now; }
+                }
+                Action { caption: root.busy ? "读取中…" : "刷新状态"; width: 96px; tap => { root.refresh(); } }
             }
             if root.page == 0 || root.page == 2: HorizontalLayout {
                 spacing: 20px;

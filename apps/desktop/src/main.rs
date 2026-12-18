@@ -11,6 +11,7 @@ use std::{
     rc::Rc,
 };
 mod calendar;
+mod live;
 mod preview;
 mod verify;
 slint::include_modules!();
@@ -18,6 +19,9 @@ slint::include_modules!();
 #[derive(Parser)]
 #[command(version)]
 struct Args {
+    /// Local JSON profile with absolute workspace, library and drafts paths
+    #[arg(long, conflicts_with_all=["workspace","library","drafts"])]
+    profile: Option<PathBuf>,
     /// Read-only schedule and verification root
     #[arg(long)]
     workspace: Option<PathBuf>,
@@ -31,6 +35,26 @@ struct Args {
     #[arg(long)]
     verify_ui: Option<PathBuf>,
 }
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Profile {
+    workspace: PathBuf,
+    library: PathBuf,
+    drafts: PathBuf,
+}
+impl Profile {
+    fn read(path: &Path) -> Result<Self> {
+        let config: Self = serde_json::from_slice(&fs::read(path)?)?;
+        ensure!(
+            config.workspace.is_absolute()
+                && config.library.is_absolute()
+                && config.drafts.is_absolute(),
+            "profile paths must be absolute"
+        );
+        Ok(config)
+    }
+}
+
 struct Document {
     markdown: String,
     pictures: preview::Pictures,
@@ -53,8 +77,8 @@ fn save(root: &Path, id: &str, text: &str) -> Result<()> {
     Ok(())
 }
 impl State {
-    fn load(&mut self, ui: &Desktop) -> Result<()> {
-        let data = catalog::load(&self.workspace, &self.library)?;
+    fn apply(&mut self, ui: &Desktop, data: catalog::Catalog) -> Result<()> {
+        let initial = ui.get_now().is_empty();
         let mut stories = vec![];
         let old = ui.get_stories().row_data(ui.get_current() as usize);
         for row in data.rows {
@@ -118,18 +142,42 @@ impl State {
             .position(|s| old.as_ref().is_some_and(|o| o.id == s.id))
             .or_else(|| stories.iter().position(|s| s.local))
             .unwrap_or_default();
-        ui.set_now(data.now.clone().into());
+        if ui.get_page() == 1
+            && let Some(active) = old.as_ref().filter(|s| s.local)
+        {
+            ensure!(
+                stories
+                    .get(idx)
+                    .is_some_and(|s| s.local && s.id == active.id),
+                "editor source unavailable"
+            );
+        }
+        let now = time::OffsetDateTime::now_utc().to_offset(time::macros::offset!(+8));
+        ui.set_now(format!("{}:{:02}", data.now, now.second()).into());
         ui.set_stories(model(stories));
         let date = calendar::parse(&ui.get_selected())
             .or_else(|| calendar::parse(&data.now[..10]))
             .context("invalid clock")?;
         calendar::select(ui, date, 0);
-        self.show(ui, idx);
-        ui.set_status(if data.invalid > 0 {
-            format!("有 {} 条异常记录未显示，请核对工作区", data.invalid).into()
-        } else {
-            "排期与验收仅读取本地记录    ·    编辑自动保存至独立副本    ·    不同步至微信".into()
-        });
+        if initial
+            || old.as_ref().map(|s| (&s.id, s.local))
+                != ui
+                    .get_stories()
+                    .row_data(idx)
+                    .as_ref()
+                    .map(|s| (&s.id, s.local))
+        {
+            self.show(ui, idx);
+        } else if ui.get_current() != idx as i32 {
+            ui.set_current(idx as i32);
+        }
+        if initial {
+            ui.set_stale(data.invalid > 0);
+            ui.set_status(
+                "排期与验收仅读取本地记录    ·    编辑自动保存至独立副本    ·    不同步至微信"
+                    .into(),
+            );
+        }
         Ok(())
     }
     fn show(&self, ui: &Desktop, i: usize) {
@@ -160,7 +208,7 @@ impl State {
         save(&self.drafts, &story.id, &doc.markdown)
     }
 }
-fn connect(ui: &Desktop, state: State) {
+fn connect(ui: &Desktop, state: State) -> slint::Timer {
     let state = Rc::new(RefCell::new(state));
     let weak = ui.as_weak();
     ui.on_pick(move |iso| {
@@ -195,50 +243,90 @@ fn connect(ui: &Desktop, state: State) {
             .into(),
         );
     });
-    let weak = ui.as_weak();
-    ui.on_refresh(move || {
-        let ui = weak.unwrap();
-        if state.borrow_mut().load(&ui).is_err() {
-            ui.set_status("刷新失败，保留上次记录".into());
-        }
-    });
+    live::watch(ui, state)
 }
+fn check_output(path: &Path, workspace: &Path, library: &Path) -> Result<()> {
+    ensure!(!path.is_symlink(), "linked output");
+    let mut tail = PathBuf::new();
+    let mut parent = std::path::absolute(path)?;
+    while !parent.try_exists()? {
+        let name = parent.file_name().context("invalid output")?;
+        tail = Path::new(name).join(tail);
+        parent.pop();
+    }
+    let target = parent.canonicalize()?.join(tail);
+    for base in [workspace, library] {
+        ensure!(
+            target != base
+                && !["articles", "schedules", "verification"]
+                    .iter()
+                    .any(|d| target.starts_with(base.join(d))),
+            "choose a separate output directory"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn protected_outputs() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().canonicalize()?;
+    for name in ["articles/a", "schedules/test", "verification/folder/logs"] {
+        assert!(check_output(&root.join(name), &root, &root).is_err());
+    }
+    check_output(&root.join("copies"), &root, &root)
+}
+
 fn main() -> Result<()> {
     let args = Args::parse();
     let exe = std::env::current_exe()?;
-    let base = if exe.ends_with("Contents/MacOS/motepress-desktop") {
+    let bundle = exe.ends_with("Contents/MacOS/motepress-desktop");
+    let base = if bundle {
         exe.ancestors()
             .nth(4)
             .context("invalid bundle")?
-            .join("library")
+            .to_path_buf()
     } else {
-        PathBuf::from(".motepress")
+        PathBuf::from(".")
     };
-    let workspace = args.workspace.unwrap_or(base).canonicalize()?;
-    let library = args
-        .library
-        .unwrap_or_else(|| workspace.clone())
-        .canonicalize()?;
+    let profile = args.profile.or_else(|| {
+        (bundle && args.workspace.is_none() && args.library.is_none() && args.drafts.is_none())
+            .then(|| base.join("desktop.json"))
+            .filter(|p| p.exists())
+    });
+    let (workspace, library, default_drafts) = if let Some(path) = profile {
+        let p = Profile::read(&path)?;
+        (
+            p.workspace.canonicalize()?,
+            p.library.canonicalize()?,
+            p.drafts,
+        )
+    } else {
+        let workspace = args
+            .workspace
+            .unwrap_or_else(|| base.join(if bundle { "library" } else { ".motepress" }))
+            .canonicalize()?;
+        let library = args
+            .library
+            .unwrap_or_else(|| workspace.clone())
+            .canonicalize()?;
+        let drafts = args
+            .drafts
+            .clone()
+            .unwrap_or_else(|| library.join("desktop-drafts"));
+        (workspace, library, drafts)
+    };
     let drafts = if let Some(output) = &args.verify_ui {
         ensure!(args.drafts.is_none(), "verification uses fresh copies");
+        check_output(output, &workspace, &library)?;
         fs::create_dir(output)?;
         output.join("drafts")
     } else {
-        args.drafts
-            .unwrap_or_else(|| library.join("desktop-drafts"))
+        default_drafts
     };
-    ensure!(!drafts.is_symlink(), "linked drafts");
+    check_output(&drafts, &workspace, &library)?;
     fs::create_dir_all(&drafts)?;
     let drafts = drafts.canonicalize()?;
-    for base in [&workspace, &library] {
-        ensure!(
-            drafts != *base
-                && !["articles", "schedules", "verification"]
-                    .iter()
-                    .any(|dir| drafts.starts_with(base.join(dir))),
-            "choose a separate draft directory"
-        );
-    }
     let mut state = State {
         workspace,
         library,
@@ -246,8 +334,8 @@ fn main() -> Result<()> {
         docs: BTreeMap::new(),
     };
     let ui = Desktop::new()?;
-    state.load(&ui)?;
-    connect(&ui, state);
+    state.apply(&ui, catalog::load(&state.workspace, &state.library)?)?;
+    let _refresh = connect(&ui, state);
     if let Some(output) = args.verify_ui {
         verify::exercise(&ui, output)
     } else {

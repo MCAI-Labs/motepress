@@ -25,11 +25,28 @@ fn step(ui: &Desktop, out: &Path, n: usize) -> Result<bool> {
         }
         2 => {
             capture(ui, out, "checks")?;
-            ui.invoke_refresh();
         }
         _ => {
             let i = (n - 3) / 3;
             let Some(s) = stories.row_data(i) else {
+                ensure!(n < 120, "automatic refresh timed out");
+                if ui.get_revision() == 0 {
+                    return Ok(false);
+                }
+                ensure!(!ui.get_stale(), "refresh failed");
+                ensure!(
+                    ui.get_markdown().starts_with("# 中文编辑验证"),
+                    "refresh reset editor"
+                );
+                println!(
+                    "automatic refresh {} at {}",
+                    ui.get_revision(),
+                    ui.get_now()
+                );
+                for row in stories.iter() {
+                    println!("refreshed {} | {} | {}", row.id, row.check, row.details);
+                }
+                capture(ui, out, "refreshed")?;
                 return Ok(true);
             };
             match n % 3 {

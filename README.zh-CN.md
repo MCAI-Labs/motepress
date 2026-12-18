@@ -8,6 +8,8 @@
 
 微信原创稿已在标题下显示作者时，运行 `cargo run --locked -- draft examples/paper-letter.md --native-author --avatar examples/diamond.png`。正文顶栏保留头像、品牌和期号，强调字跟随正文配色。[查看合成示例 HTML](docs/previews/paper-letter.html)。
 
+**v0.8.0** [桌面正式版](apps/desktop/README.md) · 连接本地工作区，每 5 秒读取排期和验收状态，读取异常时保留上次数据。macOS 应用支持独立图标，编辑副本与 Web Studio 分开存放。
+
 **v0.7.9** [Desktop 桌面原型](apps/desktop/README.md) · 在独立的 Rust + Slint 窗口查看封面、发布日历和本地验收记录，边写 Markdown 边预览，支持深浅色切换。编辑只保存到本地副本，Web Studio 保留。
 
 **v0.7.8** [Studio 创作室](apps/studio/README.md) · 通过 `--desk` 在独立目录编辑副本、恢复版本、管理素材、预览五套模板、核对排期并同步三渠道本地版本。微信原草稿更新需要单独配置与确认。
