@@ -8,9 +8,29 @@ import tempfile
 import time
 import unittest
 from desktop_agent import manage
+from analytics_agent import agent
 
 
 class AgentTest(unittest.TestCase):
+    def test_analytics_only(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            checks = root / "verification workspace"
+            drafts = root / "drafts"
+            (checks / "schedules").mkdir(parents=True)
+            drafts.mkdir()
+            exe = root / "motepress-desktop"
+            exe.touch()
+            (root / "motepress").touch()
+            cfg = plistlib.loads(plistlib.dumps(agent(exe, checks, drafts)))
+            self.assertEqual(cfg["ProgramArguments"], [
+                str(exe), "--collect-daily", "--workspace", str(checks), "--drafts", str(drafts)])
+            self.assertEqual(cfg["StartCalendarInterval"], [dict(Minute=i) for i in range(0, 60, 15)])
+            self.assertTrue(cfg["RunAtLoad"])
+            self.assertNotIn("KeepAlive", cfg)
+            with self.assertRaises(ValueError):
+                agent(exe, checks, checks / "schedules")
+
     def test_agent(self):
         os.environ["TZ"] = "Asia/Shanghai"
         time.tzset()

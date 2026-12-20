@@ -1,4 +1,4 @@
-# MotePress Desktop · v0.8.20
+# MotePress Desktop · v0.8.21
 
 Rust + Slint 桌面正式版。使用系统窗口和软件渲染，日常编辑不启动 HTTP 服务或浏览器。Web Studio 仍可单独运行。
 
@@ -14,13 +14,31 @@ Rust + Slint 桌面正式版。使用系统窗口和软件渲染，日常编辑�
 
 累计阅读合计取各篇当天最后一次读数之和。变化按每篇当天末次减首次计算，可能为负，不能据此推算全天新增。单次采样显示「待比较」，采集失败不补零。通知人数不能证明终端送达。
 
-有数据的日期自动生成 `<drafts>/analytics/YYYY-MM-DD.md`，历史保存在同目录的 `history.json`。升级时沿用同一草稿目录或迁移整个 analytics 目录。旧版未保存的首页读数无法恢复。日报只在本机更新，不发送消息，不注册后台任务。
+有数据的日期自动生成 `<drafts>/analytics/YYYY-MM-DD.md`，历史保存在同目录的 `history.json`。升级时沿用同一草稿目录或迁移整个 analytics 目录。旧版未保存的首页读数无法恢复。日报只在本机更新，不发送消息，默认不注册后台任务。
+
+### 关闭窗口后采集（可选，macOS）
+
+退出旧版，将应用和专用副本目录放在用户的 Application Support 下。沿用旧副本时一并迁移 analytics 和 rechecks。在同级 desktop.json 里指定同一 workspace 和 drafts，设置 `"sync_published": true` 和 `"background_daily": true`。此时界面只读后台历史，读取文件的时间戳以刷新图表。启用配置本身不会安装代理。
+
+以下命令从仓库根目录执行。APP 指向打包好的 MotePress.app，WORKSPACE 指向验收根目录，DRAFTS 是已创建的独立副本目录。首次安装请勿覆盖已有代理。
+
+```sh
+exe="$APP/Contents/MacOS/motepress-desktop"
+plist="$HOME/Library/LaunchAgents/org.mcai-labs.motepress.analytics.plist"
+(umask 077 && set -C && python3 tools/verify/analytics_agent.py "$exe" "$WORKSPACE" "$DRAFTS" > "$plist") &&
+  launchctl bootstrap "gui/$(id -u)" "$plist"
+launchctl print "gui/$(id -u)/org.mcai-labs.motepress.analytics"
+```
+
+登录加载时及每小时 00、15、30、45 分独立执行一次 `--collect-daily`。需保持用户登录、Mac 唤醒、Chrome 已授权且目标公众号首页打开。无需运行桌面窗口。休眠或离线期间缺失的数据不补算。只查询有匹配任务和公开页证据的已发布文章。距待验收时间前后 3 分钟以内暂停发起查询。同一刻钟成功的文章跳过，失败不覆盖原值，下一轮再试。进程锁防止并发写入。日报随采样更新，不发送到外部。
+
+停用时先执行 `launchctl bootout "gui/$(id -u)/org.mcai-labs.motepress.analytics"`，将该 plist 移出 LaunchAgents，再将 background_daily 改为 false 并重启应用。历史文件和验收代理无需改动。
 
 ## 已发布文章
 
 「今日概览」随本地刷新读取已结束任务的报告和 drafts/rechecks 中更新的匹配复验。点击文章行可查看自动验收记录。右侧为验收结论和时间，左侧标明统计来源及时间，均为北京时间。群发通知人数不能证明实际送达。
 
-macOS 可在 desktop.json 顶层设置 `"sync_published": true`，重启后生效。默认关闭。启用后应用启动时及每轮完成 15 分钟后，通过同包 CLI 读取已登录的目标微信首页。可能刷新超过一分钟的后台首页，不打开文章、不发消息、不写入任务。关闭应用即停止。快照与隔离 UI 验证不联网同步。
+macOS 可在 desktop.json 顶层设置 `"sync_published": true`，重启后生效。默认关闭。启用后应用启动时及每轮完成 15 分钟后，通过同包 CLI 读取已登录的目标微信首页。可能刷新超过一分钟的后台首页，不打开文章、不发消息、不写入任务。未配置独立采集时，关闭应用即停止。快照与隔离 UI 验证不联网同步。
 
 仅处理已核对公开页且有匹配 Chrome 任务的文章。使用 `motepress --workspace <目录> verify metrics <编号>` 可单独检查已结束任务，输出公开链接摘要和统计数值。桌面端比对链接摘要，保留本次会话上次成功的数据，失败时显示提示。重启后以本地报告为起点。未在首页展示的旧文章可能无法刷新。复验结论仅随新报告更新，定期同步不重复运行公开页检查。
 

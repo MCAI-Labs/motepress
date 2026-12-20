@@ -30,6 +30,9 @@ slint::include_modules!();
 #[derive(Parser)]
 #[command(version)]
 struct Args {
+    /// One read-only metrics pass without creating a desktop window.
+    #[arg(long, requires_all=["workspace","drafts"], conflicts_with_all=["profile","library","verify_ui","snapshot_checks"])]
+    collect_daily: bool,
     /// Local JSON profile with absolute workspace, library and drafts paths
     #[arg(long, conflicts_with_all=["workspace","library","drafts"])]
     profile: Option<PathBuf>,
@@ -54,6 +57,8 @@ struct Args {
 struct Profile {
     #[serde(default)]
     sync_published: bool,
+    #[serde(default)]
+    background_daily: bool,
     wechat: Option<remote::Config>,
     #[serde(default)]
     avatar: Option<PathBuf>,
@@ -98,6 +103,13 @@ fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
 impl State {
     fn apply(&mut self, ui: &Desktop, data: catalog::Catalog) -> Result<()> {
         let initial = ui.get_now().is_empty();
+        if self.feed.background {
+            ui.set_report_error(
+                self.feed
+                    .read_background(ui, &self.drafts, &data.now[..10])
+                    .is_err(),
+            );
+        }
         let mut stories = vec![];
         let old = ui.get_stories().row_data(ui.get_current() as usize);
         for mut row in data.rows {
@@ -259,7 +271,7 @@ impl State {
         );
         ui.set_now(format!("{}:{:02}", data.now, now.second()).into());
         ui.set_stories(model(stories));
-        if self.feed.enabled {
+        if self.feed.enabled && !self.feed.background {
             ui.set_report_error(
                 self.feed
                     .archive
@@ -483,6 +495,15 @@ fn protected_outputs() -> Result<()> {
 
 fn main() -> Result<()> {
     let args = Args::parse();
+    if args.collect_daily {
+        let root = args
+            .workspace
+            .context("missing workspace")?
+            .canonicalize()?;
+        let drafts = args.drafts.context("missing output")?;
+        check_output(&drafts, &root, &root)?;
+        return daily::collect(&root, &drafts);
+    }
     let exe = std::env::current_exe()?;
     let bundle = exe.ends_with("Contents/MacOS/motepress-desktop");
     let base = if bundle {
@@ -506,6 +527,7 @@ fn main() -> Result<()> {
         if args.verify_ui.is_none() {
             feed.enabled =
                 cfg!(target_os = "macos") && args.snapshot_checks.is_none() && p.sync_published;
+            feed.background = feed.enabled && p.background_daily;
             remote = p.wechat;
         }
         if let Some(pic) = p.avatar {

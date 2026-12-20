@@ -24,6 +24,10 @@ impl Counts {
         Ok(format!("阅读 {reading}   ·   {notification}"))
     }
 }
+pub(super) fn sample(root: &Path, id: &str, key: &str) -> Result<(i64, daily::Point)> {
+    let o = fetch(root, id, key)?;
+    Ok((o.when, o.point))
+}
 fn fetch(root: &Path, id: &str, key: &str) -> Result<Observation> {
     motepress_core::check_id(id)?;
     let out = std::process::Command::new(std::env::current_exe()?.with_file_name("motepress"))
@@ -57,6 +61,8 @@ type Batch = Vec<(String, Option<Observation>)>;
 #[derive(Default)]
 pub struct Feed {
     pub enabled: bool,
+    pub background: bool,
+    refreshed: Option<(std::time::SystemTime, String)>,
     pub archive: daily::Archive,
     last: Option<Instant>,
     values: BTreeMap<String, (String, String)>,
@@ -71,8 +77,40 @@ impl Feed {
         }
         format!("{report}   ·   报告 {checked}")
     }
+    pub fn read_background(&mut self, ui: &Desktop, drafts: &Path, today: &str) -> Result<()> {
+        let file = catalog::file(drafts, "analytics/history.json")?;
+        if !file.try_exists()? {
+            self.refreshed = None;
+            ui.set_feed_status("等待后台首次采集".into());
+            return Ok(());
+        }
+        let stamp = (file.metadata()?.modified()?, today.to_owned());
+        if self.refreshed.as_ref() == Some(&stamp) {
+            return Ok(());
+        }
+        let mut values = BTreeMap::new();
+        let last = daily::read(ui, drafts, today, |key, t, p| {
+            let c = Counts {
+                link: key.into(),
+                reading: Some(p.reading),
+                notified: p.notified,
+                failed: p.failed,
+                all: p.all,
+            };
+            values.insert(key.to_owned(), (catalog::clock(t), c.label(key)?));
+            Ok(())
+        })?;
+        self.values = values;
+        ui.set_feed_status(
+            last.map(|t| format!("后台最近采样 {} · 每 15 分钟", catalog::clock(t)))
+                .unwrap_or_else(|| "暂无后台读数".into())
+                .into(),
+        );
+        self.refreshed = Some(stamp);
+        Ok(())
+    }
     pub fn tick(&mut self, ui: &Desktop, root: &Path) {
-        if !self.enabled {
+        if !self.enabled || self.background {
             return;
         }
         if let Some(rx) = &self.pending {
