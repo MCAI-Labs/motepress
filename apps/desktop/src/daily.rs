@@ -182,11 +182,18 @@ fn report(book: &Book, date: &str) -> (Daily, String) {
             });
         }
         md.push('\n');
+        let gaps = points.windows(2).filter(|w| w[1].0 - w[0].0 > 1200).count();
+        bars.reverse();
         rows.push(Trend {
             title: article.title.as_str().into(),
             value: p.reading.to_string().into(),
             growth: change(diff).into(),
-            notice: scope(p).into(),
+            notice: if gaps == 0 {
+                scope(p)
+            } else {
+                format!("{} · 间隔超 20 分钟 {gaps} 处", scope(p))
+            }
+            .into(),
             review: review.into(),
             bars: model(bars),
         });
@@ -262,6 +269,8 @@ impl Archive {
             let path = catalog::file(drafts, "analytics/history.json")?;
 
             for s in stories {
+                let path_root = tasks::base(workspace, drafts, &s.id)?;
+                let workspace = path_root.as_path();
                 let plan = serde_json::from_slice(&catalog::bytes(
                     workspace,
                     &format!("schedules/{}.schedule.json", s.id),
@@ -333,7 +342,13 @@ fn show(ui: &Desktop, reports: Vec<Daily>) {
             .unwrap_or(0);
         ui.set_day_index(index as i32);
     }
+    ui.set_dates(model(reports.iter().map(|r| r.day.clone()).collect()));
     ui.set_reports(model(reports));
+    if ui.get_span() > 1
+        && let Some(r) = ui.get_reports().row_data(ui.get_day_index() as usize)
+    {
+        ui.invoke_period(r.day, ui.get_span());
+    }
 }
 fn lock(drafts: &Path) -> Result<fs::File> {
     fs::create_dir_all(catalog::file(drafts, "analytics")?)?;
@@ -391,11 +406,32 @@ fn protected(due: &[i64], at: i64) -> bool {
 }
 pub fn collect(root: &Path, drafts: &Path) -> Result<()> {
     let _guard = lock(drafts)?;
-    let data = catalog::load(root, root)?;
+    let result = collect_locked(root, drafts);
+    let status = if result.is_err() {
+        "ERROR"
+    } else if matches!(result, Ok(true)) {
+        "SKIP"
+    } else {
+        "OK"
+    };
+    let dir = catalog::file(drafts, "analytics")?;
+    fs::create_dir_all(dir)?;
+    let path = catalog::file(drafts, "analytics/collection.log")?;
+    let mut out = fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(path)?;
+    writeln!(out, "{} {status}", catalog::clock(now()))?;
+    result.map(|_| ())
+}
+fn collect_locked(root: &Path, drafts: &Path) -> Result<bool> {
+    let data = tasks::load(root, root, drafts)?;
     ensure!(data.invalid == 0, "invalid catalog");
     let mut stories = vec![];
     let mut due = vec![];
     for mut row in data.rows {
+        let base = tasks::base(root, drafts, &row.id)?;
+        let root = base.as_path();
         if !row.next.is_empty() {
             let job: serde_json::Value = serde_json::from_slice(&catalog::bytes(
                 root,
@@ -428,12 +464,14 @@ fn batch(
     stories: Vec<Story>,
     due: &[i64],
     mut fetch: impl FnMut(&Path, &str, &str) -> Result<(i64, Point)>,
-) -> Result<()> {
+) -> Result<bool> {
     let history = load(drafts)?;
     let mut archive = Archive::default();
+    let mut skipped = protected(due, now());
     let mut failed = 0;
     for s in &stories {
         if protected(due, now()) {
+            skipped = true;
             break;
         }
         let key = s.link_key.as_str();
@@ -445,7 +483,7 @@ fn batch(
         {
             continue;
         }
-        match fetch(root, &s.id, key) {
+        match fetch(&tasks::base(root, drafts, &s.id)?, &s.id, key) {
             Ok((t, p)) => {
                 archive.pending.entry(key.into()).or_default().insert(t, p);
             }
@@ -456,13 +494,13 @@ fn batch(
     archive.save(root, drafts, &catalog::clock(now())[..10], stories, history)?;
     println!("collected={n} failed={failed}");
     ensure!(failed == 0, "incomplete collection");
-    Ok(())
+    Ok(skipped)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn point(n: u64) -> Point {
+    pub(super) fn point(n: u64) -> Point {
         Point {
             reading: n,
             notified: Some(3),
@@ -564,4 +602,95 @@ mod tests {
         assert!(restored[&1].notified.is_none());
         Ok(())
     }
+}
+
+fn period(book: &Book, date: &str, days: i64) -> Daily {
+    let end = calendar::parse(date)
+        .expect("report date")
+        .midnight()
+        .assume_offset(time::macros::offset!(+8))
+        .unix_timestamp()
+        + 86400;
+    let mut rows = vec![];
+    for a in book.values() {
+        let mut observed = vec![];
+        let mut bars = vec![];
+        for i in 1..=days {
+            let t = end - i * 86400;
+            let mut bar = ReadingBar {
+                stamp: catalog::clock(t)[5..10].into(),
+                amount: "—".into(),
+                source: "无采样".into(),
+                ratio: 0.,
+            };
+            if let Some((&when, p)) = a.samples.range(t..t + 86400).next_back() {
+                observed.push((when, p));
+                bar.amount = p.reading.to_string().into();
+                bar.source = "当日末次".into();
+            }
+            bars.push(bar);
+        }
+        let Some(&(_, latest)) = observed.first() else {
+            continue;
+        };
+        let max = observed
+            .iter()
+            .map(|(_, p)| p.reading)
+            .max()
+            .unwrap()
+            .max(1);
+        for b in &mut bars {
+            if let Ok(v) = b.amount.parse::<u64>() {
+                b.ratio = v as f32 / max as f32
+            }
+        }
+        observed.reverse();
+        rows.push(Trend {
+            title: a.title.as_str().into(),
+            value: latest.reading.to_string().into(),
+            growth: change(growth(&observed)).into(),
+            notice: format!("有记录 {} / {days} 天", observed.len()).into(),
+            review: "按每日末次读数比较".into(),
+            bars: model(bars),
+        });
+    }
+    Daily {
+        day: date.into(),
+        summary: format!(
+            "截至 {date}   ·   近 {days} 天   ·   {} 篇有数据",
+            rows.len()
+        )
+        .into(),
+        rows: model(rows),
+    }
+}
+pub fn connect(ui: &Desktop, drafts: PathBuf) {
+    let weak = ui.as_weak();
+    ui.on_period(move |day, days| {
+        let ui = weak.unwrap();
+        if days == 1 {
+            ui.set_span(1);
+            return;
+        }
+        if !matches!(days, 7 | 30) || calendar::parse(&day).is_none() {
+            return;
+        }
+        match load(&drafts) {
+            Ok(b) => {
+                ui.set_range_report(period(&b, &day, days.into()));
+                ui.set_span(days)
+            }
+            Err(_) => ui.set_report_error(true),
+        }
+    });
+}
+#[test]
+fn missing_days_are_not_zeros() {
+    let mut b = Book::new();
+    let a = b.entry("x".into()).or_default();
+    a.samples.insert(0, tests::point(4));
+    a.samples.insert(172800, tests::point(6));
+    let row = period(&b, "1970-01-03", 7).rows.row_data(0).unwrap();
+    assert_eq!(row.growth, "+2");
+    assert_eq!(row.bars.row_data(1).unwrap().amount, "—");
 }

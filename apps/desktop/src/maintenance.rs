@@ -1,0 +1,96 @@
+//! The packaged Python helper has a fixed operation list. Never invoke a shell.
+use super::*;
+
+const HELPER: &str = concat!(
+    "__name__ = 'analytics_agent'\n",
+    include_str!("../../../tools/verify/analytics_agent.py"),
+    "\n__name__ = '__main__'\n",
+    include_str!("../macos/maintenance.py")
+);
+pub fn connect(ui: &Desktop, state: Rc<RefCell<State>>) {
+    let weak = ui.as_weak();
+    ui.on_maintain(move |action| {
+        let ui = weak.unwrap();
+        if ui.get_maintenance_busy() {
+            return;
+        }
+        let Some(&op) = [
+            "status", "install", "start", "stop", "backup", "verify", "restore", "list",
+        ]
+        .get(action as usize) else {
+            return;
+        };
+        let choice = ui.get_snapshot_name();
+        let ticket = format!("{op}:{choice}");
+        if matches!(action, 1..=4 | 6) && ui.get_maintenance_ticket() != ticket.as_str() {
+            ui.set_maintenance_ticket(ticket.into());
+            let prompt = [
+                "",
+                "安装采集代理（不覆盖已有配置）",
+                "启动采集，可能立即只读访问微信首页",
+                "暂停采集至下次登录",
+                "备份稿件、素材、任务、回执及打包程序（含私人数据）",
+                "",
+                "恢复到新目录，不覆盖当前工作区",
+            ][action as usize];
+            ui.set_result_text(format!("{prompt} · 再点一次确认").into());
+            return;
+        }
+        ui.set_maintenance_ticket("".into());
+        if !ui.invoke_flush() || ui.get_save_failed() {
+            ui.set_result_text("请先解决保存冲突".into());
+            return;
+        }
+        let s = state.borrow();
+        if matches!(action, 1..=3) && !s.feed.background {
+            ui.set_result_text("请使用启用 background_daily 的独立采集配置".into());
+            return;
+        }
+        let args = [s.workspace.clone(), s.library.clone(), s.drafts.clone()];
+        let receipts = s
+            .remote
+            .as_ref()
+            .map(|c| c.receipts.clone())
+            .unwrap_or_default();
+        let choice = choice.to_string();
+        ui.set_maintenance_busy(true);
+        ui.set_result_text("正在检查…".into());
+        let weak = ui.as_weak();
+        std::thread::spawn(move || {
+            let run = || -> Result<(String, Vec<String>)> {
+                let out = std::process::Command::new("/usr/bin/python3")
+                    .args(["-I", "-B", "-c", HELPER, op])
+                    .arg(std::env::current_exe()?)
+                    .args(args)
+                    .args([env!("CARGO_PKG_VERSION"), &choice])
+                    .arg(receipts)
+                    .output()?;
+                ensure!(
+                    out.status.success(),
+                    "{}",
+                    String::from_utf8_lossy(&out.stderr)
+                        .lines()
+                        .last()
+                        .unwrap_or("维护操作失败")
+                );
+                Ok(serde_json::from_slice(&out.stdout)?)
+            };
+            let result = run();
+            let _ = weak.upgrade_in_event_loop(move |ui| {
+                ui.set_maintenance_busy(false);
+                match result {
+                    Ok((message, names)) => {
+                        if op == "backup"
+                            || !names.iter().any(|v| v == ui.get_snapshot_name().as_str())
+                        {
+                            ui.set_snapshot_name(names.first().cloned().unwrap_or_default().into());
+                        }
+                        ui.set_snapshots(model(names.into_iter().map(Into::into).collect()));
+                        ui.set_result_text(message.into());
+                    }
+                    Err(e) => ui.set_result_text(e.to_string().into()),
+                }
+            });
+        });
+    });
+}

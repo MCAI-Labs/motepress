@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 
 const PERIOD: Duration = Duration::from_secs(5);
 
-fn snapshot(workspace: &Path, library: &Path) -> Result<catalog::Catalog> {
-    let data = catalog::load(workspace, library)?;
+fn snapshot(workspace: &Path, library: &Path, drafts: &Path) -> Result<catalog::Catalog> {
+    let data = tasks::load(workspace, library, drafts)?;
     ensure!(data.invalid == 0, "incomplete snapshot");
     Ok(data)
 }
@@ -28,9 +28,12 @@ pub fn watch(ui: &Desktop, state: Rc<RefCell<State>>) -> slint::Timer {
             {
                 let mut data = state.borrow_mut();
                 let State {
-                    feed, workspace, ..
+                    feed,
+                    workspace,
+                    drafts,
+                    ..
                 } = &mut *data;
-                feed.tick(&ui, workspace);
+                feed.tick(&ui, workspace, drafts);
             }
             let requested = rx.try_recv().is_ok();
             let interval = if ui.get_slow() {
@@ -41,13 +44,14 @@ pub fn watch(ui: &Desktop, state: Rc<RefCell<State>>) -> slint::Timer {
             if pending.is_none() && (requested || last.elapsed() >= interval) {
                 let data = state.borrow();
                 let root = data.workspace.clone();
+                let drafts = data.drafts.clone();
                 let library = data.library.clone();
                 let (send, recv) = mpsc::channel();
                 pending = Some(recv);
                 last = Instant::now();
                 ui.set_busy(true);
                 std::thread::spawn(move || {
-                    let _ = send.send(snapshot(&root, &library));
+                    let _ = send.send(snapshot(&root, &library, &drafts));
                 });
             }
             let Some(ref recv) = pending else { return };
@@ -75,11 +79,11 @@ fn invalid_record_and_recovery() -> Result<()> {
     fs::create_dir(root.join("schedules"))?;
     let path = root.join("schedules/DEMO.schedule.json");
     fs::write(&path, "{")?;
-    assert!(snapshot(root, root).is_err());
+    assert!(snapshot(root, root, root).is_err());
     fs::write(
         &path,
         r#"{"schema":2,"id":"DEMO","brand":"Example","title":"Demo","author":"Writer","at":"2099-12-01 20:00","audience":"all","source":""}"#,
     )?;
-    assert_eq!(snapshot(root, root)?.rows[0].at, "2099-12-01 20:00");
+    assert_eq!(snapshot(root, root, root)?.rows[0].at, "2099-12-01 20:00");
     Ok(())
 }

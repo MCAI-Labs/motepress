@@ -143,7 +143,7 @@ impl Document {
         self.stamp = Some(bytes);
         self.baseline = self.draft.clone();
         self.conflict = false;
-        Ok(())
+        autosave::clear(dir, id)
     }
 }
 pub fn stats(text: &str) -> String {
@@ -185,12 +185,16 @@ pub fn filter(ui: &Desktop) {
         .iter()
         .enumerate()
         .filter(|(_, s)| {
-            let matches = format!(
-                "{} {} {} {} {} {}",
-                s.id, s.draft_title, s.section, s.check, s.state, s.channels
-            )
-            .to_lowercase()
-            .contains(&q);
+            if s.group != ui.get_folder() {
+                return false;
+            }
+            let matches = s.labels.to_lowercase().contains(&q)
+                || format!(
+                    "{} {} {} {} {} {}",
+                    s.id, s.draft_title, s.section, s.check, s.state, s.channels
+                )
+                .to_lowercase()
+                .contains(&q);
             matches
                 && (ui.get_channel() == "全部渠道"
                     || s.channels.contains(ui.get_channel().as_str()))
@@ -249,7 +253,10 @@ impl State {
         }
         d.persist(&self.drafts, id)?;
         self.docs.insert(id.into(), d);
-        self.apply(ui, catalog::load(&self.workspace, &self.library)?)?;
+        self.apply(
+            ui,
+            tasks::load(&self.workspace, &self.library, &self.drafts)?,
+        )?;
         let idx = ui
             .get_stories()
             .iter()

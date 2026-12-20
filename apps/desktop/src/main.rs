@@ -20,11 +20,14 @@ mod desk;
 mod edition;
 mod history;
 mod live;
+mod maintenance;
 mod metrics;
 mod operations;
+mod organize;
 mod panels;
 mod preview;
 mod remote;
+mod tasks;
 mod verify;
 mod workspace;
 slint::include_modules!();
@@ -115,7 +118,8 @@ impl State {
         let mut stories = vec![];
         let old = ui.get_stories().row_data(ui.get_current() as usize);
         for mut row in data.rows {
-            if catalog::overlay(&self.workspace, &self.drafts, &mut row).is_err() {
+            let base = tasks::base(&self.workspace, &self.drafts, &row.id)?;
+            if catalog::overlay(&base, &self.drafts, &mut row).is_err() {
                 row.review = true;
                 row.check = "复验记录异常".into();
             }
@@ -129,7 +133,7 @@ impl State {
                 .map(|d| d.draft.section.clone())
                 .unwrap_or_else(|| desk::section(&row.id).into());
             let key = if row.state == "已核对公开页" && can_recheck {
-                catalog::published_key(&self.workspace, &self.drafts, &row).unwrap_or_default()
+                catalog::published_key(&base, &self.drafts, &row).unwrap_or_default()
             } else {
                 String::new()
             };
@@ -138,8 +142,15 @@ impl State {
             } else {
                 row.title
             };
+            let origin = if base != self.workspace {
+                "独立交接"
+            } else if row.at.is_empty() {
+                "未交接"
+            } else {
+                "共享任务"
+            };
             let details = format!(
-                "{}   ·   自动 {} 次   ·   {}",
+                "{origin} · {}   ·   自动 {} 次   ·   {}",
                 if row.next.is_empty() {
                     &row.checked
                 } else {
@@ -149,6 +160,8 @@ impl State {
                 row.delivery
             );
             stories.push(Story {
+                group: Default::default(),
+                labels: Default::default(),
                 counters: self.feed.label(&key, &row.checked, &row.delivery).into(),
                 checked: row.checked.into(),
                 link_key: key.into(),
@@ -173,7 +186,7 @@ impl State {
                 at: row.at.into(),
                 state: row.state.into(),
                 check: row.check.into(),
-                local: row.local,
+                local: row.local || doc.is_some(),
                 review: row.review,
                 details: details.into(),
             });
@@ -198,6 +211,7 @@ impl State {
                 row.channels = format!("微信 · GitHub · Zola   /   本地版本 {generation}").into();
             }
         }
+        organize::decorate(&self.drafts, &mut stories)?;
         let today = &data.now[..10];
         ui.set_published(model(
             stories
@@ -315,6 +329,11 @@ impl State {
             .and_then(|s| self.docs.get(s.id.as_str()))
         {
             let d = &doc.draft;
+            ui.set_insert_images(model(
+                std::iter::once("在光标处插入图片".into())
+                    .chain(doc.pictures.keys().map(|k| k.as_str().into()))
+                    .collect(),
+            ));
             ui.set_headline(d.title.as_str().into());
             ui.set_author(d.author.as_str().into());
             ui.set_brand(d.brand.as_str().into());
@@ -340,7 +359,10 @@ impl State {
     }
 }
 fn connect(ui: &Desktop, state: State) -> slint::Timer {
+    daily::connect(ui, state.drafts.clone());
     let state = Rc::new(RefCell::new(state));
+    maintenance::connect(ui, state.clone());
+    organize::connect(ui, state.clone());
     panels::connect(ui, state.clone());
     operations::connect(ui, state.clone());
     checks::connect(ui, state.clone());
@@ -420,7 +442,10 @@ fn connect(ui: &Desktop, state: State) -> slint::Timer {
             return;
         }
         let data = data.borrow();
-        let workspace = data.workspace.clone();
+        let Ok(workspace) = tasks::base(&data.workspace, &data.drafts, &id) else {
+            ui.set_status("交接包冲突".into());
+            return;
+        };
         let Ok(output) = catalog::file(&data.drafts, "rechecks") else {
             ui.set_status("复验目录异常".into());
             return;
@@ -570,6 +595,7 @@ fn main() -> Result<()> {
     fs::create_dir_all(&drafts)?;
     let drafts = drafts.canonicalize()?;
     let _lock = desk::lock(&drafts)?;
+    let recovered = autosave::recover(&drafts)?;
     let mut docs = BTreeMap::new();
     for item in fs::read_dir(&drafts)? {
         let name = item?.file_name();
@@ -596,7 +622,10 @@ fn main() -> Result<()> {
         profile.as_deref(),
         args.verify_ui.is_some() || args.snapshot_checks.is_some(),
     )?;
-    state.apply(&ui, catalog::load(&state.workspace, &state.library)?)?;
+    state.apply(
+        &ui,
+        tasks::load(&state.workspace, &state.library, &state.drafts)?,
+    )?;
     if let Some(output) = &args.verify_ui {
         verify::editions(&state, output)?;
         operations::exercise(&state, &ui)?;
@@ -605,6 +634,9 @@ fn main() -> Result<()> {
         check_output(&dest, &state.workspace, &state.library)?;
         fs::create_dir(&dest)?;
         return verify::snapshot(&ui, dest);
+    }
+    if recovered > 0 {
+        ui.set_status(format!("{recovered} 份中断编辑已保留，请在版本历史中比较恢复").into());
     }
     let _alerts = alerts::watch(&ui, args.verify_ui.is_none());
     let _refresh = connect(&ui, state);

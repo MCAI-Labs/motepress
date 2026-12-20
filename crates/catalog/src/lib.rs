@@ -236,7 +236,7 @@ pub fn overlay(root: &Path, copies: &Path, row: &mut Entry) -> Result<()> {
     .into();
     Ok(())
 }
-fn entry(root: &Path, library: &Path, id: String, now: &str) -> Result<Entry> {
+pub fn entry(root: &Path, library: &Path, id: String, now: &str) -> Result<Entry> {
     let plan_path = format!("schedules/{id}.schedule.json");
     let raw = if file(root, &plan_path)?.try_exists()? {
         json(root, &plan_path)?

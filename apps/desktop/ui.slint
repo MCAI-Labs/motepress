@@ -1,6 +1,6 @@
 import { ComboBox, LineEdit, ScrollView, TextEdit, Palette, AboutSlint } from "std-widgets.slint";
 
-export struct Story { link-key:string, checked:string, counters:string, can-recheck:bool, draft-title:string, next:string,channels:string,section:string, id:string, title:string, cover:image, at:string, check:string, details:string, state:string, local:bool, review:bool }
+export struct Story {group:string,labels:string, link-key:string, checked:string, counters:string, can-recheck:bool, draft-title:string, next:string,channels:string,section:string, id:string, title:string, cover:image, at:string, check:string, details:string, state:string, local:bool, review:bool }
 export struct ReadingBar { stamp:string, amount:string, ratio:float, source:string }
 export struct Trend { title:string, value:string, growth:string, notice:string, review:string, bars:[ReadingBar] }
 export struct Daily { day:string, summary:string, rows:[Trend] }
@@ -51,6 +51,34 @@ export struct Media {key:string, picture:image, usage:string}
 export struct Revision {key:string, label:string}
 export component Desktop inherits Window {
     title: "MotePress Desktop";
+    in property<bool> collection-failed;
+    callback maintain(int);
+    in-out property<bool> maintenance-busy;
+    in-out property<string> maintenance-ticket;
+    in-out property<string> result-text:"查看服务状态或创建本地备份";
+    in property<[string]> snapshots;
+    in-out property<string> snapshot-name;
+
+    in-out property<string> batch-ids;
+    in-out property<string> mark-text;
+    in-out property<string> folder;
+    in-out property<string> library-note:"批量操作只改分类，不删除文件";
+    callback organize(int);
+    pure callback outline(string)->[string];
+    pure callback locate(string,int)->int;
+    pure callback find-text(string,string,int)->int;
+    pure callback bytes-len(string)->int;
+    pure callback replace-text(string,string,string)->string;
+    in-out property<bool> writing;
+    in-out property<bool> tools;
+    in-out property<int> offset;
+    in-out property<string> needle;
+    in-out property<string> replacement;
+    in property<[string]> insert-images;
+    in-out property<bool> syntax;
+    pure callback highlighted(string)->[Block];
+    in-out property<string> lang:"rust";
+
     in-out property<[Media]> media;
     in-out property<int> asset-index;
     in-out property<bool> compress;
@@ -90,7 +118,7 @@ export component Desktop inherits Window {
     in-out property<string> summary;
     in-out property<string> english;
     in-out property<string> commit-id;
-    changed page => {if root.page!=1 {root.flush();}root.agent-ticket="";
+    changed page => {root.maintenance-ticket="";if root.page!=1 {root.flush();}root.agent-ticket="";
         root.confirm-op=-1;root.report="";
         if root.page==13 || root.page==14 {root.operate(5);}
         if root.page==12 {root.notify-all=false;root.planned="";}
@@ -149,6 +177,14 @@ export component Desktop inherits Window {
     in property<string> stats;
     in property<[int]> matches;
     in property<[Daily]> reports;
+    in property<[string]> dates;
+    in-out property<int> span:1;
+    in property<Daily> range-report;
+    callback period(string,int);
+    property<Daily> shown:span==1?reports[day-index]:range-report;
+    changed day-index => {if root.span>1 {root.period(root.reports[root.day-index].day,root.span);}}
+    in-out property<string> asset-query;
+    in-out property<string> asset-filter:"全部";
     in property<bool> report-error;
     in-out property<int> day-index:0;
     in property<[int]> published;
@@ -194,13 +230,14 @@ export component Desktop inherits Window {
             width:200px;background:#102640;
             VerticalLayout {
                 padding:14px;spacing:2px;
-                for item[i] in ["工作台","今日概览","发布日历","自动验收","运营日报","内容管理","文章库","创作室","素材库","模板中心","发布管理","微信公众号","GitHub","Zola"]: Rectangle {
+                for item[i] in ["工作台","今日概览","发布日历","任务中心","运营日报","内容管理","文章库","创作室","素材库","模板中心","发布管理","微信公众号","GitHub","Zola"]: Rectangle {
                     property<int> dest:[-1,4,0,2,15,-1,5,1,9,8,-1,11,13,14][i];
                     height:dest==-1?29px:34px;
                     if dest==-1: Note {text:item;x:12px;color:#91a9c5;font-weight:700;}
                     if dest!=-1: Action {rail:true;caption:"   "+item;active:root.page==parent.dest || (parent.dest==11 && root.page==12)||(parent.dest==1 && root.page==10);tap=>{root.page=parent.dest;}}
                 }
                 Rectangle {}
+                Action {caption:"服务与备份";rail:true;active:root.page==16;tap=>{root.page=16;}}
                 Action {caption:"系统设置";rail:true;active:root.page==7;tap=>{root.page=7;}}
                 Action {caption:"关于   /   v" + root.build-version;rail:true;active:root.page==3;tap=>{root.page=3;}}
             }
@@ -209,14 +246,16 @@ export component Desktop inherits Window {
             padding:22px;spacing:12px;
             HorizontalLayout {
                 height:46px;spacing:14px;
-                Label {text:root.page==15?"运营日报":root.page==4?root.greeting:root.page==13?"GitHub   /   教程":root.page==14?"Zola   /   技术网站":root.page==12?"排期与验收交接":root.page==9?"素材库与封面":root.page==10?"版本历史":root.page==11?"微信公众号":root.page==8?"模板中心":root.page==5?"文章库":root.page==6?"本地新稿":root.page==7?"系统设置":root.page==0?"发布日历":root.page==2?"自动验收":root.page==3?"关于 MotePress":root.headline;font-size:25px;font-weight:800;}
+                Label {text:root.page==16?"服务与备份":root.page==15?"运营日报":root.page==4?root.greeting:root.page==13?"GitHub   /   教程":root.page==14?"Zola   /   技术网站":root.page==12?"排期与验收交接":root.page==9?"素材库与封面":root.page==10?"版本历史":root.page==11?"微信公众号":root.page==8?"模板中心":root.page==5?"文章库":root.page==6?"本地新稿":root.page==7?"系统设置":root.page==0?"发布日历":root.page==2?"任务中心 · 自动验收":root.page==3?"关于 MotePress":root.headline;font-size:25px;font-weight:800;}
                 if root.page==4: Action {caption:root.report-error?"日报异常":"运营日报  ›";width:116px;tap=>{root.page=15;}}
-                if root.page==1: Action {caption:"版本历史";width:108px;tap=>{root.page=10;}}
+                if root.page==1: Action {caption:"写作工具";width:94px;active:root.tools;tap=>{root.tools=!root.tools;if !root.tools {root.syntax=false;}}}
+ if root.page==1: Action {caption:root.writing?"退出专注":"专注";width:94px;tap=>{root.writing=!root.writing;}}
+ if root.page==1: Action {caption:"版本历史";width:108px;tap=>{root.page=10;}}
                 if root.page==11 || root.page==0: Action {caption:"排期交接";width:108px;tap=>{root.page=12;}}
-                if root.page>=9 && root.page!=15: Action {caption:"切换文章";width:108px;tap=>{root.page=5;}}
+                if root.page>=9 && root.page<15: Action {caption:"切换文章";width:108px;tap=>{root.page=5;}}
                 Action {caption:"＋ 新建文章";width:128px;active:true;tap=>{root.duplicate=false;root.page=6;}}
             }
-            if root.page >= 9 && root.page!=15: VerticalLayout {
+            if root.page >= 9 && root.page<15: VerticalLayout {
                 spacing:12px;
                 Label { text: root.stories[root.current].id + "     /     " + root.headline; height:32px; font-weight:700; }
                 if root.message!="": Label {text:root.message;color:#db682c;height:28px;}
@@ -229,7 +268,10 @@ export component Desktop inherits Window {
                             Action {caption:"粘贴图片";tap=>{root.media-action(4);}}
                         }
                         Action {caption:root.compress?"导入压缩副本  ·  JPEG":"导入原图  ·  点击切换压缩"; tap=>{root.compress=!root.compress;}}
-                        Note {text:"拖入图片   /   相同内容自动去重";height:26px;}
+                        Note {text:"素材分类与引用";height:20px;}
+ HorizontalLayout {height:38px;spacing:6px;
+ LineEdit {text <=> root.asset-query;placeholder-text:"文件或文章编号";edited(v)=>{root.media-action(0);}}
+ ComboBox {width:114px;model:["全部","封面","正文","无引用","共享素材"];current-value <=> root.asset-filter;selected(v)=>{root.media-action(0);}}}
                         ScrollView {horizontal-scrollbar-policy:always-off;
                             VerticalLayout {width:parent.visible-width;alignment:start;spacing:5px;
                                 for m[i] in root.media: Rectangle {
@@ -247,6 +289,11 @@ export component Desktop inherits Window {
                         if root.media.length>0: Image { source:root.media[root.asset-index].picture;image-fit:contain;vertical-stretch:1; }
                         if root.media.length==0: Note {text:"导入或拖入第一张图片";}
                         Note { text:root.media[root.asset-index].key; height:26px;}
+ Note {text:root.media[root.asset-index].usage;height:26px;}
+ HorizontalLayout {spacing:8px;
+ Action {caption:"居中裁剪 2.35:1";tap=>{root.media-action(5);}}
+ Action {caption:"居中裁剪 1:1";tap=>{root.media-action(6);}}
+ Note {text:"仅生成副本，再选设为封面";}}
                         HorizontalLayout {spacing:10px;
                             Action {caption:"设为封面";active:true;tap=>{root.media-action(1);}}
                             Action {caption:"插入正文末尾";tap=>{root.media-action(2);}}
@@ -442,15 +489,16 @@ export component Desktop inherits Window {
                         Label {text:root.reports[root.day-index].day;width:120px;font-weight:700;horizontal-alignment:center;}
                         Action {caption:"较新  ›";width:92px;tap=>{root.day-index=max(root.day-index - 1,0);}}
                         Action {caption:"今天";width:76px;tap=>{root.day-index=0;}}
-                        Note {text:root.feed-status;horizontal-alignment:right;}
+                        for d in [1,7,30]:Action {caption:d==1?"当日":"近 "+d+" 天";active:root.span==d;width:78px;tap=>{root.period(root.reports[root.day-index].day,d);}}
+ Note {text:root.feed-status;horizontal-alignment:right;}
                     }
                     Card {height:82px;VerticalLayout {padding:14px;spacing:4px;
-                        Label {text:root.reports[root.day-index].summary;font-size:18px;font-weight:700;}
-                        Note {text:"北京时间   ·   当日首末采样差，非全天新增   ·   每篇独立刻度，按采样顺序排列   ·   通知不代表送达";}
+                        Label {text:root.shown.summary;font-size:18px;font-weight:700;}
+                        Note {text:"北京时间   ·   最新在左   ·   首末采样差，非全天新增   ·   每篇独立刻度   ·   通知不代表送达";}
                     }}
-                    if root.reports[root.day-index].rows.length==0: Note {text:"当天还没有可用的阅读记录。";}
+                    if root.shown.rows.length==0: Note {text:"当天还没有可用的阅读记录。";}
                     ScrollView {horizontal-scrollbar-policy:always-off;VerticalLayout {alignment:start;width:parent.visible-width;spacing:12px;
-                        for trend in root.reports[root.day-index].rows: Card {height:204px;
+                        for trend in root.shown.rows: Card {height:204px;
                             VerticalLayout {padding:16px;spacing:6px;
                                 HorizontalLayout {height:26px;
                                     Label {text:trend.title;font-weight:700;font-size:17px;}
@@ -543,7 +591,29 @@ export component Desktop inherits Window {
                     }
                 }
             }
-            if root.page == 5: VerticalLayout {
+            if root.page==16:VerticalLayout {spacing:12px;
+ Card {height:160px;VerticalLayout {padding:16px;spacing:8px;
+ Label {text:"后台采集    /    macOS     ·     桌面版 v"+root.build-version;font-weight:700;}
+ Note {text:root.feed-status+"    ·    采集与自动验收独立运行，权限检查请使用发布日历的环境预检";}
+ HorizontalLayout {spacing:10px;for label[i] in ["状态与日志","安装采集","启动采集","暂停采集"]:Action {caption:label;active:i==0;tap=>{root.maintain(i);}}}
+ }}
+ Card {height:172px;VerticalLayout {padding:16px;spacing:8px;
+ Label {text:"工作区备份    /    本地版本回滚";font-weight:700;}
+ Note {text:"私有快照保存在副本目录旁。恢复到独立目录，校验后再切换，原服务保持不变。";}
+ HorizontalLayout {spacing:10px;
+ Action {caption:"列出快照";tap=>{root.maintain(7);}}
+ Action {caption:"创建快照";active:true;tap=>{root.maintain(4);}}
+ ComboBox {width:315px;model:root.snapshots;current-value <=> root.snapshot-name;selected(v)=>{root.maintenance-ticket="";}}
+ Action {caption:"校验版本";tap=>{root.maintain(5);}}
+ Action {caption:"恢复副本";tap=>{root.maintain(6);}}
+ }
+ }}
+ Card {VerticalLayout {padding:16px;spacing:6px;
+ Note {text:root.maintenance-busy?"处理中，请勿退出":"操作结果";height:22px;}
+ TextEdit {text:root.result-text;read-only:true;wrap:word-wrap;}
+ }}
+ }
+ if root.page == 5: VerticalLayout {
                 spacing:16px;
                 HorizontalLayout {
                     height:42px;spacing:10px;
@@ -553,7 +623,13 @@ export component Desktop inherits Window {
                     ComboBox {width:135px;model:["全部状态","已排期","未排期","等待验收","待核查"];current-value <=> root.filter;selected(v)=>{root.filter-rows();}}
                     ComboBox {width:135px;model:["排期优先","时间倒序","编号","标题"];current-value <=> root.order;selected(v)=>{root.filter-rows();}}
                 }
-                Note {text:"共 \{root.matches.length} 篇    ·    点击文章编辑副本";height:23px;}
+                HorizontalLayout {height:42px;spacing:6px;
+ ComboBox {width:106px;model:["常用","归档","回收站"];selected(v)=>{root.folder=v=="常用"?"":v;root.filter-rows();}}
+ LineEdit {placeholder-text:"编号 · 空格分隔";text <=> root.batch-ids;}
+ LineEdit {placeholder-text:"标签或关联编号";text <=> root.mark-text;}
+ for op[i] in ["恢复","归档","移入回收站","设标签","设关联"]:Action {width:i==2?94px:68px;caption:op;tap=>{root.organize(i);}}
+ }
+ Note {text:"共 \{root.matches.length} 篇   ·   "+root.library-note;height:20px;}
                 ScrollView {
                     horizontal-scrollbar-policy:always-off;
                     VerticalLayout {
@@ -566,7 +642,7 @@ export component Desktop inherits Window {
                                 VerticalLayout {
                                     Note {text:root.stories[idx].section + "    /    " +root.stories[idx].id;color:Colors.accent;}
                                     Label {text:root.stories[idx].draft-title;font-weight:700;font-size:17px;}
-                                    Note {text:root.stories[idx].channels;}
+                                    Note {text:root.stories[idx].labels+"  "+root.stories[idx].channels;}
                                 }
                                 VerticalLayout {
                                     width:170px;
@@ -640,7 +716,18 @@ export component Desktop inherits Window {
                     Action {caption:"微信模拟";tap=>{root.export-html(2);}}
                     Action {caption:"导出 HTML";tap=>{root.export-html(0);}}
                 }
-                if root.fields: Card {
+                if root.tools:HorizontalLayout {height:42px;spacing:6px;
+ ComboBox {width:150px;model:root.outline(root.markdown);selected(v)=>{if self.current-index>0 {editor.focus();root.offset=root.locate(root.markdown,self.current-index - 1);editor.set-selection-offsets(root.offset,root.offset);self.current-index=0;}}}
+ LineEdit {text <=> root.needle;placeholder-text:"查找";edited(v)=>{root.offset=0;}}
+ Action {width:75px;caption:"下一处";tap=>{root.offset=root.find-text(root.markdown,root.needle,root.offset);if root.offset>=0 {editor.focus();editor.set-selection-offsets(root.offset,root.offset+root.bytes-len(root.needle));root.offset+=root.bytes-len(root.needle);}}}
+ LineEdit {text <=> root.replacement;placeholder-text:"替换为";}
+ Action {width:86px;caption:"全部替换";tap=>{if root.needle!="" && root.find-text(root.markdown,root.needle,0)>=0 {editor.focus();editor.set-selection-offsets(0,root.bytes-len(root.markdown));root.insert(root.replace-text(root.markdown,root.needle,root.replacement));root.offset=0;}}}
+ ComboBox {width:90px;model:["rust","toml","json","bash","python","text"];current-value <=> root.lang;}
+ Action {width:70px;caption:"代码块";tap=>{editor.focus();root.insert("\n```"+root.lang+"\n\n```\n");}}
+ Action {width:60px;caption:"表格";tap=>{editor.focus();root.insert("\n| 项目 | 说明 |\n|---|---|\n| A | B |\n");}}
+ }
+ if root.tools && root.offset<0:Note {height:20px;text:"未找到匹配文字";}
+ if root.fields: Card {
                     height:148px;
                     VerticalLayout {
                         padding:12px;spacing:6px;
@@ -675,6 +762,10 @@ export component Desktop inherits Window {
                                 Action {caption:"撤销";tap=>{editor.focus();editor.undo();}}
                                 Action {caption:"重做";tap=>{editor.focus();editor.redo();}}
                             }
+                            if root.tools:HorizontalLayout {height:42px;spacing:6px;
+ ComboBox {model:root.insert-images;selected(v)=>{if self.current-index>0 {editor.focus();root.insert("\n\n![]("+v+")\n");self.current-index=0;}}}
+ Action {caption:"语法着色";width:96px;active:root.syntax;tap=>{root.syntax=!root.syntax;root.writing=false;}}
+ }
                             editor:=TextEdit {
                                 init => {self.focus();}
                                 property<string> article-id:root.stories[root.current].id;
@@ -690,7 +781,13 @@ export component Desktop inherits Window {
                             Note {text:root.stats;height:20px;}
                         }
                     }
-                    Card {
+                    if !root.writing && root.syntax:Card {width:root.phone-width*1px;VerticalLayout {padding:12px;spacing:8px;
+ Label {text:"Markdown 语法  ·  源码对照";height:28px;font-weight:700;}
+ ScrollView {horizontal-scrollbar-policy:always-off;VerticalLayout {alignment:start;width:parent.visible-width;
+ for line in root.highlighted(root.markdown):Text {text:line.body;wrap:word-wrap;font-size:14px;min-height:22px;color:line.kind==1?Colors.accent:line.kind==2?(root.dark?#83d4fe:#16659c):line.kind==3?Colors.quiet:Colors.ink;}
+ }}
+ }}
+ if !root.writing && !root.syntax: Card {
                         width:root.phone-width * 1px + 12px;
                         background:root.phone-dark ? #17202c : [#ffffff,#fffaf1,#0c1827,#ffffff,#fffef9][root.theme];
                         VerticalLayout {

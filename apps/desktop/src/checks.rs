@@ -37,7 +37,11 @@ pub fn connect(ui: &Desktop, state: Rc<RefCell<State>>) {
         let base = if handoff {
             data.drafts.join("handoffs").join(&id)
         } else {
-            data.workspace.clone()
+            let Ok(path) = tasks::base(&data.workspace, &data.drafts, &id) else {
+                ui.set_status("交接包冲突".into());
+                return;
+            };
+            path
         };
         if !base.join(format!("schedules/{id}.schedule.json")).is_file() {
             ui.set_report("请先导出本地交接包".into());

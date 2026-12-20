@@ -23,7 +23,7 @@ impl Pending {
                 return true;
             };
             if doc.draft == doc.baseline {
-                return false;
+                return clear(drafts, id).is_err();
             }
             doc.conflict = false;
             let failed = doc.persist(drafts, id).is_err();
@@ -58,9 +58,12 @@ pub fn connect(ui: &Desktop, state: Rc<RefCell<State>>) {
             ui.set_status("无法读取当前稿件".into());
             return;
         };
-        q.ids.borrow_mut().insert(id);
+        q.ids.borrow_mut().insert(id.clone());
         let delay = ui.get_save_delay();
-        if delay == 0 {
+        if delay == 0 || {
+            let s = state.borrow();
+            journal(&s.drafts, &id, &s.docs[&id].draft).is_err()
+        } {
             ui.invoke_flush();
             return;
         }
@@ -78,10 +81,73 @@ pub fn connect(ui: &Desktop, state: Rc<RefCell<State>>) {
     });
     let weak = ui.as_weak();
     ui.window().on_close_requested(move || {
-        if weak.upgrade().is_none_or(|ui| ui.invoke_flush()) {
+        if weak
+            .upgrade()
+            .is_none_or(|ui| !ui.get_maintenance_busy() && ui.invoke_flush())
+        {
             CloseRequestResponse::HideWindow
         } else {
             CloseRequestResponse::KeepWindowShown
         }
     });
+}
+
+// Preserve edits during the delay. Only the history UI can restore interrupted writes.
+fn journal(dir: &Path, id: &str, draft: &desk::Draft) -> Result<()> {
+    let path = catalog::file(dir, &format!("pending/{id}.edit"))?;
+    let parent = path.parent().context("journal")?;
+    fs::create_dir_all(parent)?;
+    let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+    serde_json::to_writer(&mut tmp, draft)?;
+    tmp.persist(path)?;
+    Ok(())
+}
+pub fn clear(dir: &Path, id: &str) -> Result<()> {
+    let p = catalog::file(dir, &format!("pending/{id}.edit"))?;
+    if p.try_exists()? {
+        fs::remove_file(p)?
+    }
+    Ok(())
+}
+pub fn recover(dir: &Path) -> Result<usize> {
+    let parent = catalog::file(dir, "pending")?;
+    if !parent.is_dir() {
+        return Ok(0);
+    }
+    let mut count = 0;
+    for f in fs::read_dir(parent)? {
+        let name = f?.file_name();
+        let Some(id) = name.to_str().and_then(|s| s.strip_suffix(".edit")) else {
+            continue;
+        };
+        motepress_core::check_id(id)?;
+        let bytes = catalog::bytes(dir, &format!("pending/{id}.edit"))?;
+        let draft: desk::Draft = serde_json::from_slice(&bytes)?;
+        let saved = desk::disk(dir, id)?
+            .map(|s| serde_json::from_slice::<desk::Draft>(&s))
+            .transpose()?;
+        if saved.as_ref() != Some(&draft) {
+            history::record(dir, id, &draft, "中断恢复")?;
+            count += 1;
+        }
+        clear(dir, id)?;
+    }
+    Ok(count)
+}
+#[test]
+fn interrupted_write_never_replaces_saved_text() -> Result<()> {
+    let t = tempfile::tempdir()?;
+    let dir = t.path();
+    let mut a = desk::Draft::default();
+    fs::write(dir.join("TEST.json"), serde_json::to_vec(&a)?)?;
+    a.markdown = "unsaved".into();
+    journal(dir, "TEST", &a)?;
+    assert_eq!(recover(dir)?, 1);
+    assert_eq!(recover(dir)?, 0);
+    assert_eq!(fs::read_dir(dir.join("history/TEST"))?.count(), 1);
+    assert_eq!(
+        serde_json::from_slice::<desk::Draft>(&desk::disk(dir, "TEST")?.unwrap())?.markdown,
+        ""
+    );
+    Ok(())
 }

@@ -34,6 +34,9 @@ fn issues(ui: &Desktop) -> Vec<String> {
     if ui.get_save_failed() {
         list.push("副本保存失败".into())
     }
+    if ui.get_collection_failed() {
+        list.push("后台采集失败或读数过期，请检查服务与备份".into());
+    }
     if ui.get_report_error() {
         list.push("日报读取异常".into())
     }

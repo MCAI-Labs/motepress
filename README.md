@@ -8,6 +8,8 @@
 
 For articles that already show the author under the WeChat title, run `cargo run --locked -- draft examples/paper-letter.md --native-author --avatar examples/diamond.png`. The portrait header keeps the brand and issue. Emphasis follows the reader’s text color. [Open the synthetic HTML preview](docs/previews/paper-letter.html).
 
+**v0.8.29** [Desktop](apps/desktop/README.md) · Unified jobs, local agent controls, 7/30-day reading trends, batch labels, writing tools, cover crops and verified recovery to a separate folder.
+
 **v0.8.22** [Standalone Desktop](apps/desktop/README.md) · Local article library, configurable autosave, workspace alerts and optional macOS notifications. Web Studio remains available in maintenance mode.
 
 **v0.8.21** [Background collection](apps/desktop/README.md) · Optional macOS LaunchAgent updates reading history and daily reports while Desktop is closed.

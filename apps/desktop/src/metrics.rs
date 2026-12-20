@@ -62,6 +62,7 @@ type Batch = Vec<(String, Option<Observation>)>;
 pub struct Feed {
     pub enabled: bool,
     pub background: bool,
+    last_sample: Option<i64>,
     refreshed: Option<(std::time::SystemTime, String)>,
     pub archive: daily::Archive,
     last: Option<Instant>,
@@ -78,38 +79,58 @@ impl Feed {
         format!("{report}   ·   报告 {checked}")
     }
     pub fn read_background(&mut self, ui: &Desktop, drafts: &Path, today: &str) -> Result<()> {
+        let log = catalog::file(drafts, "analytics/collection.log")?;
+        let mut event = String::new();
+        if log.is_file() {
+            use std::io::{Read, Seek, SeekFrom};
+            let mut f = fs::File::open(log)?;
+            let n = f.metadata()?.len().saturating_sub(100);
+            f.seek(SeekFrom::Start(n))?;
+            let mut buf = String::new();
+            f.read_to_string(&mut buf)?;
+            event = buf;
+        }
         let file = catalog::file(drafts, "analytics/history.json")?;
         if !file.try_exists()? {
+            ui.set_collection_failed(event.trim_end().ends_with("ERROR"));
             self.refreshed = None;
             ui.set_feed_status("等待后台首次采集".into());
             return Ok(());
         }
         let stamp = (file.metadata()?.modified()?, today.to_owned());
-        if self.refreshed.as_ref() == Some(&stamp) {
-            return Ok(());
+        if self.refreshed.as_ref() != Some(&stamp) {
+            let mut values = BTreeMap::new();
+            let last = daily::read(ui, drafts, today, |key, t, p| {
+                let c = Counts {
+                    link: key.into(),
+                    reading: Some(p.reading),
+                    notified: p.notified,
+                    failed: p.failed,
+                    all: p.all,
+                };
+                values.insert(key.to_owned(), (catalog::clock(t), c.label(key)?));
+                Ok(())
+            })?;
+            self.values = values;
+            self.last_sample = last;
+            self.refreshed = Some(stamp);
         }
-        let mut values = BTreeMap::new();
-        let last = daily::read(ui, drafts, today, |key, t, p| {
-            let c = Counts {
-                link: key.into(),
-                reading: Some(p.reading),
-                notified: p.notified,
-                failed: p.failed,
-                all: p.all,
-            };
-            values.insert(key.to_owned(), (catalog::clock(t), c.label(key)?));
-            Ok(())
-        })?;
-        self.values = values;
+        let (label, warn) = health(
+            &event,
+            self.last_sample,
+            time::OffsetDateTime::now_utc().unix_timestamp(),
+        );
+        ui.set_collection_failed(warn);
         ui.set_feed_status(
-            last.map(|t| format!("后台最近采样 {} · 每 15 分钟", catalog::clock(t)))
+            self.last_sample
+                .map(|t| format!("{} · {label}", catalog::clock(t)))
                 .unwrap_or_else(|| "暂无后台读数".into())
                 .into(),
         );
-        self.refreshed = Some(stamp);
+
         Ok(())
     }
-    pub fn tick(&mut self, ui: &Desktop, root: &Path) {
+    pub fn tick(&mut self, ui: &Desktop, root: &Path, drafts: &Path) {
         if !self.enabled || self.background {
             return;
         }
@@ -163,6 +184,7 @@ impl Feed {
         if items.is_empty() {
             return;
         }
+        let drafts = drafts.to_owned();
         let root = root.to_owned();
         let (tx, rx) = std::sync::mpsc::channel();
         self.pending = Some(rx);
@@ -170,7 +192,9 @@ impl Feed {
         std::thread::spawn(move || {
             let mut results = Vec::new();
             for (id, key) in items {
-                let value = fetch(&root, &id, &key).ok();
+                let value = tasks::base(&root, &drafts, &id)
+                    .and_then(|b| fetch(&b, &id, &key))
+                    .ok();
                 results.push((key, value));
             }
             let _ = tx.send(results);
@@ -203,4 +227,25 @@ fn counters_require_matching_article_and_never_replace_newer_evidence() {
         feed.label("abc", "2026-01-01 19:59", "old")
             .contains("微信首页")
     );
+}
+
+fn health(log: &str, last: Option<i64>, now: i64) -> (&'static str, bool) {
+    let event = log.trim_end();
+    if event.ends_with("ERROR") {
+        return ("采集失败", true);
+    }
+    if last.is_some_and(|t| now - t > 1800) {
+        return ("读数超过 30 分钟未更新", true);
+    }
+    if event.ends_with("SKIP") {
+        return ("避让验收", false);
+    }
+    ("每 15 分钟", false)
+}
+#[test]
+fn collection_health() {
+    assert!(health("ERROR", Some(10), 20).1);
+    assert!(!health("ERROR\nSKIP", Some(10), 920).1);
+    assert!(health("SKIP", Some(10), 2000).1);
+    assert!(!health("OK", Some(2000), 2001).1);
 }

@@ -64,7 +64,7 @@ pub fn store(root: &Path, bytes: &[u8], compress: bool) -> Result<String> {
     }
     Ok(key)
 }
-fn uri(root: &Path, key: &str) -> Result<String> {
+pub fn uri(root: &Path, key: &str) -> Result<String> {
     let bytes = catalog::bytes(root, &format!("assets/{key}"))?;
     ensure!(
         bytes.len() <= LIMIT && name(&bytes)? == key,
@@ -146,11 +146,46 @@ pub fn list(state: &State, ui: &Desktop, id: &str) -> Result<()> {
             } else {
                 "未引用"
             };
+            let refs = state
+                .docs
+                .iter()
+                .filter_map(|(other, doc)| {
+                    if !key.starts_with("img-")
+                        && other != id
+                        && (d.draft.source.is_empty() || d.draft.source != doc.draft.source)
+                    {
+                        return None;
+                    }
+                    let cover = doc.draft.cover == key;
+                    let body = doc.draft.markdown.contains(&format!("]({key})"));
+                    (cover || body).then(|| {
+                        format!(
+                            "{other} {}{}",
+                            if cover { "封面" } else { "" },
+                            if body { "正文" } else { "" }
+                        )
+                    })
+                })
+                .collect::<Vec<_>>();
+            let usage = format!(
+                "{usage} · {}",
+                if refs.is_empty() {
+                    "无引用".into()
+                } else {
+                    refs.join("、")
+                }
+            );
             Media {
                 key: key.into(),
                 picture,
                 usage: usage.into(),
             }
+        })
+        .filter(|m| {
+            (ui.get_asset_filter() == "全部" || m.usage.contains(ui.get_asset_filter().as_str()))
+                && format!("{} {}", m.key, m.usage)
+                    .to_lowercase()
+                    .contains(&ui.get_asset_query().to_lowercase())
         })
         .collect();
     ui.set_media(model(items));
@@ -173,6 +208,11 @@ pub fn attach(state: &mut State, ui: &Desktop, id: &str, key: &str, op: i32) -> 
         let text = format!("{}\n\n![]({key})\n", ui.get_markdown().trim_end());
         ui.set_markdown(text.into());
     }
+    ui.set_insert_images(model(
+        std::iter::once("在光标处插入图片".into())
+            .chain(d.pictures.keys().map(|k| k.as_str().into()))
+            .collect(),
+    ));
     state.update(ui)?;
     list(state, ui, id)?;
     if let Some(pos) = ui.get_media().iter().position(|v| v.key == key) {
@@ -208,5 +248,35 @@ fn compression_and_dedup() -> Result<()> {
     assert!(store(t.path(), bytes, true)?.ends_with(".jpg"));
     assert!(store(t.path(), b"broken", false).is_err());
     assert_eq!(fs::read_dir(t.path().join("assets"))?.count(), 2);
+    Ok(())
+}
+
+pub fn crop(uri: &str, square: bool) -> Result<Vec<u8>> {
+    let bytes = STANDARD.decode(uri.split_once(',').context("图片格式异常")?.1)?;
+    let (w, h) = ImageReader::new(Cursor::new(&bytes))
+        .with_guessed_format()?
+        .into_dimensions()?;
+    ensure!(
+        w > 0 && h > 0 && u64::from(w) * u64::from(h) <= 32_000_000,
+        "图片尺寸异常"
+    );
+    let im = image::load_from_memory(&bytes)?;
+    let ratio = if square { 1.0 } else { 2.35 };
+    let cw = w.min((h as f64 * ratio).round() as u32).max(1);
+    let ch = h.min((w as f64 / ratio).round() as u32).max(1);
+    let mut out = Cursor::new(Vec::new());
+    im.crop_imm((w - cw) / 2, (h - ch) / 2, cw, ch)
+        .write_to(&mut out, ImageFormat::Png)?;
+    Ok(out.into_inner())
+}
+#[test]
+fn crop_preserves_original() -> Result<()> {
+    let mut buf = Cursor::new(vec![]);
+    image::RgbImage::new(470, 400).write_to(&mut buf, ImageFormat::Png)?;
+    let uri = format!("data:image/png;base64,{}", STANDARD.encode(buf.get_ref()));
+    for (sq, dims) in [(true, (400, 400)), (false, (470, 200))] {
+        let im = image::load_from_memory(&crop(&uri, sq)?)?;
+        assert_eq!((im.width(), im.height()), dims);
+    }
     Ok(())
 }

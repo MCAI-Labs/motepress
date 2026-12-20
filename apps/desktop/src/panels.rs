@@ -29,13 +29,31 @@ pub fn connect(ui: &Desktop, state: Rc<RefCell<State>>) {
                 let id = current(&ui)?;
                 match op {
                     0 => assets::list(&data.borrow(), &ui, &id),
-                    1 | 2 => {
+                    1 | 2 | 5 | 6 => {
                         let key = ui
                             .get_media()
                             .row_data(ui.get_asset_index() as usize)
                             .context("请选择图片")?
                             .key;
-                        assets::attach(&mut data.borrow_mut(), &ui, &id, &key, op)
+                        if op >= 5 {
+                            let mut data = data.borrow_mut();
+                            let article = assets::article(
+                                &data.library,
+                                &data.drafts,
+                                &data.docs[&id].draft,
+                            )?;
+                            let bytes = if let Some(uri) = article.assets.get(key.as_str()) {
+                                assets::crop(uri, op == 6)?
+                            } else {
+                                assets::crop(&assets::uri(&data.drafts, &key)?, op == 6)?
+                            };
+                            ui.set_asset_query("".into());
+                            ui.set_asset_filter("全部".into());
+                            let k = assets::store(&data.drafts, &bytes, false)?;
+                            assets::attach(&mut data, &ui, &id, &k, 0)
+                        } else {
+                            assets::attach(&mut data.borrow_mut(), &ui, &id, &key, op)
+                        }
                     }
                     _ => {
                         let bytes = assets::pick(op == 4)?;

@@ -74,7 +74,7 @@ fn clash(id: &str, d: &desk::Draft, at: &str, r: &Value) -> bool {
 }
 fn protect(s: &State, id: &str, at: &str) -> Result<PathBuf> {
     let d = &s.docs[id].draft;
-    let data = catalog::load(&s.workspace, &s.library)?;
+    let data = tasks::load(&s.workspace, &s.library, &s.drafts)?;
     ensure!(data.invalid == 0, "排期数据异常，停止导出");
     for r in data.rows {
         ensure!(
@@ -338,7 +338,7 @@ pub fn preferences(dir: &Path, ui: &Desktop) -> Result<()> {
     Ok(())
 }
 fn settings(s: &State, ui: &Desktop, store: bool) -> Result<String> {
-    let data = catalog::load(&s.workspace, &s.library)?;
+    let data = tasks::load(&s.workspace, &s.library, &s.drafts)?;
     ensure!(data.invalid == 0, "检测到异常排期或验收文件");
     for (id, d) in &s.docs {
         ensure!(
@@ -454,6 +454,18 @@ pub fn exercise(s: &State, ui: &Desktop) -> Result<()> {
         ensure!(
             handoff(&sandbox, id, ui, None).is_err(),
             "duplicate handoff"
+        );
+        let merged = tasks::load(&sandbox.workspace, &sandbox.library, &sandbox.drafts)?;
+        ensure!(
+            merged
+                .rows
+                .iter()
+                .any(|r| r.id == *id && !r.next.is_empty()),
+            "missing handoff"
+        );
+        ensure!(
+            remote::allowed(&sandbox, id, &sandbox.docs[id].draft).is_err(),
+            "handoff not protected"
         );
         let v = read(
             &sandbox.drafts,

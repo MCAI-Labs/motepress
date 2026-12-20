@@ -298,13 +298,17 @@ fn step(ui: &Desktop, out: &Path, n: usize) -> Result<bool> {
                     let media = ui.get_media();
                     let pos = media
                         .iter()
-                        .position(|m| m.usage == "共享素材")
+                        .position(|m| m.usage.starts_with("共享素材"))
                         .context("missing shared image")?;
                     ui.set_asset_index(pos as i32);
                     ui.invoke_history_action(0, "".into());
                     ui.invoke_media_action(1);
                     ensure!(
-                        ui.get_media().row_data(pos).unwrap().usage == "当前封面",
+                        ui.get_media()
+                            .row_data(pos)
+                            .unwrap()
+                            .usage
+                            .starts_with("当前封面"),
                         "cover not selected"
                     );
                     ui.invoke_media_action(2);
@@ -452,11 +456,22 @@ pub fn exercise(ui: &Desktop, output: PathBuf) -> Result<()> {
     ))));
     let status = result.clone();
     let mut n = 0;
+    let mut extra = 0;
     timer.start(
         slint::TimerMode::Repeated,
         Duration::from_millis(450),
         move || {
-            let r = step(&weak.unwrap(), &output, n);
+            let ui = weak.unwrap();
+            let r = if extra == 0 {
+                step(&ui, &output, n).map(|done| {
+                    if done {
+                        extra = 1;
+                    }
+                    false
+                })
+            } else {
+                enhanced(&ui, &output, &mut extra, n)
+            };
             n += 1;
             if !matches!(r, Ok(false)) {
                 *status.borrow_mut() = r.map(|_| ());
@@ -481,4 +496,115 @@ pub fn snapshot(ui: &Desktop, out: PathBuf) -> Result<()> {
     ui.run()?;
     ensure!(out.join("checks.png").is_file(), "snapshot failed");
     Ok(())
+}
+
+// Only runs in --verify-ui under its newly created temporary copies.
+fn enhanced(ui: &Desktop, out: &Path, phase: &mut i32, n: usize) -> Result<bool> {
+    ensure!(n < 170, "maintenance timeout");
+    if ui.get_maintenance_busy() {
+        return Ok(false);
+    }
+    let dir = out.join("drafts");
+    match *phase {
+        1 => {
+            ui.set_markdown("## 示例标题\n\n> 示例引用\n\n```rust\nlet speed = 1;\n```".into());
+            ui.invoke_edit();
+            ensure!(ui.invoke_flush(), "editor save");
+            ui.set_tools(true);
+            ui.set_syntax(true);
+            ui.set_fields(false);
+            ensure!(
+                ui.invoke_outline("## 测试".into()).row_count() == 2,
+                "outline"
+            );
+            ensure!(
+                ui.invoke_find_text("你好ABC".into(), "ABC".into(), 0) == 6,
+                "UTF8 offsets"
+            );
+            ensure!(
+                ui.invoke_replace_text("蓝 蓝".into(), "蓝".into(), "橙".into()) == "橙 橙",
+                "replace"
+            );
+        }
+        2 => {
+            capture(ui, out, "writing-tools")?;
+            ui.set_page(5);
+            for op in [3, 1, 2, 0] {
+                ui.set_batch_ids("COPY-TEST AI-002-TEST".into());
+                ui.set_mark_text("Rust".into());
+                ui.invoke_organize(op);
+                ensure!(
+                    ui.get_library_note().starts_with("已保存"),
+                    "classification failed"
+                );
+            }
+            ui.set_batch_ids("COPY-TEST".into());
+            ui.set_mark_text("AI-002-TEST".into());
+            ui.invoke_organize(4);
+            let index: serde_json::Value =
+                serde_json::from_slice(&catalog::bytes(&dir, "library/labels.json")?)?;
+            ensure!(
+                index["COPY-TEST"]["related"] == "AI-002-TEST"
+                    && index["AI-002-TEST"]["tags"] == "Rust"
+                    && index["COPY-TEST"]["group"] == "",
+                "metadata"
+            );
+            let folder = dir.join("analytics");
+            fs::create_dir_all(&folder)?;
+            fs::write(
+                folder.join("history.json"),
+                r#"{"sample":{"title":"示例文章","samples":{"0":{"reading":1,"all":false},"172800":{"reading":3,"all":false}}}}"#,
+            )?;
+            daily::read(ui, &dir, "1970-01-03", |_, _, _| Ok(()))?;
+            ui.set_page(15);
+            ui.invoke_period("1970-01-03".into(), 7);
+        }
+        3 => {
+            ensure!(
+                ui.get_range_report()
+                    .rows
+                    .row_data(0)
+                    .context("missing trend")?
+                    .growth
+                    == "+2",
+                "growth"
+            );
+            capture(ui, out, "seven-days")?;
+            ui.set_page(16);
+            ui.invoke_maintain(4);
+            ensure!(!ui.get_maintenance_busy(), "confirmation");
+            ui.invoke_maintain(4);
+        }
+        4 => {
+            ensure!(
+                !ui.get_snapshot_name().is_empty(),
+                "backup failed {}",
+                ui.get_result_text()
+            );
+            capture(ui, out, "backup")?;
+            ui.invoke_maintain(5);
+        }
+        5 => {
+            ensure!(
+                ui.get_result_text().contains("校验通过"),
+                "verify failed {}",
+                ui.get_result_text()
+            );
+            ui.invoke_maintain(6);
+            ui.invoke_maintain(6);
+        }
+        _ => {
+            ensure!(
+                ui.get_result_text().contains("已恢复至独立目录"),
+                "restore failed {}",
+                ui.get_result_text()
+            );
+            println!(
+                "editor, batch labels, archive, recovery, seven-day chart, backup and restore OK"
+            );
+            return Ok(true);
+        }
+    }
+    *phase += 1;
+    Ok(false)
 }

@@ -5,10 +5,10 @@ use motepress_wechat::{Byline, Plan, desktop};
 pub struct Config {
     account: String,
     witness: String,
-    receipts: PathBuf,
+    pub(super) receipts: PathBuf,
 }
 pub fn allowed(state: &State, id: &str, d: &desk::Draft) -> Result<()> {
-    let data = catalog::load(&state.workspace, &state.library)?;
+    let data = tasks::load(&state.workspace, &state.library, &state.drafts)?;
     ensure!(
         data.invalid == 0
             && !data.rows.iter().any(|r| !r.at.is_empty()
