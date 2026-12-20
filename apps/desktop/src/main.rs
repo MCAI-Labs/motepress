@@ -10,7 +10,9 @@ use std::{
     path::{Path, PathBuf},
     rc::Rc,
 };
+mod alerts;
 mod assets;
+mod autosave;
 mod calendar;
 mod checks;
 mod daily;
@@ -359,28 +361,22 @@ fn connect(ui: &Desktop, state: State) -> slint::Timer {
     let data = state.clone();
     ui.on_choose(move |i| {
         let ui = weak.unwrap();
+        if !ui.invoke_flush() {
+            return;
+        }
         ui.set_page(1);
         data.borrow().show(&ui, i as usize);
     });
-    let weak = ui.as_weak();
-    let data = state.clone();
-    ui.on_edit(move || {
-        let ui = weak.unwrap();
-        ui.set_status(
-            if data.borrow_mut().update(&ui).is_ok() {
-                "副本已保存   ·   排期与原稿未修改"
-            } else {
-                "保存失败或外部冲突，请保留当前内容并检查副本目录的恢复文件"
-            }
-            .into(),
-        );
-    });
+    autosave::connect(ui, state.clone());
     let weak = ui.as_weak();
     ui.on_filter_rows(move || desk::filter(&weak.unwrap()));
     let weak = ui.as_weak();
     let data = state.clone();
     ui.on_create(move |id, copy| {
         let ui = weak.unwrap();
+        if !ui.invoke_flush() {
+            return;
+        }
         if data.borrow_mut().create(&ui, id.as_str(), copy).is_err() {
             ui.set_status("创建失败，请检查编号是否有效、重复或目录不可写".into());
         } else {
@@ -610,6 +606,7 @@ fn main() -> Result<()> {
         fs::create_dir(&dest)?;
         return verify::snapshot(&ui, dest);
     }
+    let _alerts = alerts::watch(&ui, args.verify_ui.is_none());
     let _refresh = connect(&ui, state);
     if let Some(output) = args.verify_ui {
         verify::exercise(&ui, output)

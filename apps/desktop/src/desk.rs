@@ -113,13 +113,13 @@ impl Document {
         tmp.as_file().sync_all()?;
         let target = catalog::file(dir, &format!("{id}.json"))?;
         if disk(dir, id)? != self.stamp {
-            self.conflict = true;
             let mut rescue = tempfile::Builder::new()
                 .prefix("recovery-")
                 .suffix(".backup")
                 .tempfile_in(dir)?;
             rescue.write_all(&bytes)?;
             rescue.keep()?;
+            self.conflict = true;
             anyhow::bail!("conflict");
         }
         let structural = self.baseline.media != self.draft.media
@@ -261,6 +261,13 @@ impl State {
         Ok(())
     }
     pub fn update(&mut self, ui: &Desktop) -> Result<()> {
+        let id = self.stage(ui)?;
+        self.docs
+            .get_mut(&id)
+            .context("missing")?
+            .persist(&self.drafts, &id)
+    }
+    pub fn stage(&mut self, ui: &Desktop) -> Result<String> {
         let i = ui.get_current() as usize;
         let mut s = ui.get_stories().row_data(i).context("missing")?;
         let d = self.docs.get_mut(s.id.as_str()).context("missing")?;
@@ -285,7 +292,7 @@ impl State {
         s.cover = d.cover.clone();
         ui.get_stories().set_row_data(i, s.clone());
         filter(ui);
-        d.persist(&self.drafts, &s.id)
+        Ok(s.id.into())
     }
 }
 #[cfg(test)]

@@ -1,5 +1,7 @@
 # MotePress Studio · v0.7.8
 
+Web Studio is in maintenance mode. [MotePress Desktop](../desktop/README.md) works without this server. Keep your library and private editor copies when retiring a local installation.
+
 The local dashboard remains read-only by default. Use a separate private desk to edit copies. No direct publishing, mass sending or schedule changes. The browser never receives credentials.
 
 ## 创作室

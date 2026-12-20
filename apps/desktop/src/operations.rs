@@ -330,6 +330,11 @@ pub fn preferences(dir: &Path, ui: &Desktop) -> Result<()> {
     ui.set_phone_dark(v["phone_dark"] == true);
     ui.set_phone_width(w as i32);
     ui.set_slow(v["slow"] == true);
+    let delay = v["delay"].as_i64().unwrap_or(1);
+    ensure!(matches!(delay, 0 | 1 | 3 | 5), "自动保存延时无效");
+    ui.set_save_delay(delay as i32);
+    ui.set_alerts(v["alerts"] != false);
+    ui.set_native_alerts(ui.get_alerts() && v["native"] == true);
     Ok(())
 }
 fn settings(s: &State, ui: &Desktop, store: bool) -> Result<String> {
@@ -360,7 +365,7 @@ fn settings(s: &State, ui: &Desktop, store: bool) -> Result<String> {
         save(
             &s.drafts,
             "settings/preferences.json",
-            &json!({"dark":ui.get_dark(),"phone_dark":ui.get_phone_dark(),"width":ui.get_phone_width(),"slow":ui.get_slow()}),
+            &json!({"dark":ui.get_dark(),"phone_dark":ui.get_phone_dark(),"width":ui.get_phone_width(),"slow":ui.get_slow(),"delay":ui.get_save_delay(),"alerts":ui.get_alerts(),"native":ui.get_native_alerts()}),
         )?;
     }
     Ok(format!(

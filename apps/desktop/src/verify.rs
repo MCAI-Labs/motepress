@@ -58,6 +58,57 @@ fn capture(ui: &Desktop, root: &Path, tag: &str) -> Result<()> {
 }
 fn step(ui: &Desktop, out: &Path, n: usize) -> Result<bool> {
     let stories = ui.get_stories();
+    if ui.get_headline() == "测试新稿"
+        && stories
+            .row_data(ui.get_current() as usize)
+            .is_some_and(|r| r.id == "AI-002-TEST")
+    {
+        ensure!(n < 120, "delayed write or warning timeout");
+        if !ui.get_alerts() {
+            if n == 6 + 9 * (stories.row_count() - 2) {
+                ensure!(
+                    Document::open(out, &out.join("drafts"), "AI-002-TEST", "", false)?
+                        .draft
+                        .markdown
+                        .is_empty(),
+                    "autosave fired before delay"
+                );
+            }
+            if Document::open(out, &out.join("drafts"), "AI-002-TEST", "", false)?
+                .draft
+                .markdown
+                .is_empty()
+            {
+                return Ok(false);
+            }
+            ui.set_alerts(true);
+        }
+        if !ui.get_warning().contains("日报读取异常") {
+            return Ok(false);
+        }
+        ui.set_report_error(false);
+        let reopened = Document::open(out, &out.join("drafts"), "AI-002-TEST", "", false)?;
+        ensure!(
+            reopened.draft.theme == 3
+                && reopened.draft.digest == "演示"
+                && reopened.draft.url == "https://example.org/"
+                && reopened.draft.title == "测试新稿"
+                && reopened.draft.markdown == "## 本地新稿",
+            "reopen failed"
+        );
+        ui.set_save_delay(0);
+        ui.set_markdown("立即保存".into());
+        ui.invoke_edit();
+        ensure!(
+            Document::open(out, &out.join("drafts"), "AI-002-TEST", "", false)?
+                .draft
+                .markdown
+                == "立即保存",
+            "immediate save"
+        );
+        println!("delayed and immediate saves, warning and preference checks OK");
+        return Ok(true);
+    }
     match n {
         0 => {
             capture(ui, out, "overview")?;
@@ -106,6 +157,8 @@ fn step(ui: &Desktop, out: &Path, n: usize) -> Result<bool> {
             if n == 5 {
                 ui.set_phone_width(430);
                 ui.set_slow(true);
+                ui.set_save_delay(3);
+                ui.set_alerts(false);
                 ui.invoke_operate(7);
                 ensure!(
                     ui.get_report().contains("检查通过"),
@@ -114,11 +167,19 @@ fn step(ui: &Desktop, out: &Path, n: usize) -> Result<bool> {
                 );
                 ui.set_phone_width(360);
                 ui.set_slow(false);
+                ui.set_save_delay(0);
+                ui.set_alerts(true);
                 operations::preferences(&out.join("drafts"), ui)?;
+                ensure!(
+                    ui.get_save_delay() == 3 && !ui.get_alerts(),
+                    "missing preferences"
+                );
                 ensure!(ui.get_phone_width() == 430 && ui.get_slow(), "preferences");
                 capture(ui, out, "workspace")?;
                 ui.set_slow(false);
                 ui.set_phone_width(390);
+                ui.set_save_delay(1);
+                ui.set_alerts(true);
                 ui.invoke_operate(7);
             }
             let i = (n - 5) / 9;
@@ -166,16 +227,16 @@ fn step(ui: &Desktop, out: &Path, n: usize) -> Result<bool> {
                 ui.set_source_url("https://example.org/".into());
                 ui.set_markdown("## 本地新稿".into());
                 ui.invoke_edit();
-                let reopened = Document::open(out, &out.join("drafts"), "AI-002-TEST", "", false)?;
                 ensure!(
-                    reopened.draft.theme == 3
-                        && reopened.draft.digest == "演示"
-                        && reopened.draft.url == "https://example.org/"
-                        && reopened.draft.title == "测试新稿"
-                        && reopened.draft.markdown == "## 本地新稿",
-                    "reopen failed"
+                    Document::open(out, &out.join("drafts"), "AI-002-TEST", "", false)?
+                        .draft
+                        .markdown
+                        .is_empty(),
+                    "delay ignored"
                 );
-                return Ok(true);
+                ui.set_alerts(false);
+                ui.set_report_error(true);
+                return Ok(false);
             };
             match (n - 5) % 9 {
                 0 => {
@@ -207,6 +268,7 @@ fn step(ui: &Desktop, out: &Path, n: usize) -> Result<bool> {
                     ui.window()
                         .dispatch_event(slint::platform::WindowEvent::KeyReleased { text: input });
                     ensure!(ui.get_markdown() == text, "input did not reach editor");
+                    ensure!(ui.invoke_flush(), "manual flush failed");
                     ensure!(
                         serde_json::from_slice::<desk::Draft>(&fs::read(
                             out.join("drafts").join(format!("{}.json", s.id))
