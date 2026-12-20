@@ -42,6 +42,10 @@ pub enum Command {
     Doctor {
         id: String,
     },
+    /// Read counters for a completed Chrome job, without opening the article.
+    Metrics {
+        id: String,
+    },
     /// Compare one reservation against the signed-in home page.
     Calendar {
         id: String,
@@ -444,6 +448,28 @@ fn attempt(dir: &Path, j: &mut Job, now: i64, manual: Option<&str>, automatic: b
 }
 
 pub fn run(w: &Path, cmd: Command) -> Result<()> {
+    if let Command::Metrics { id } = &cmd {
+        use sha2::{Digest, Sha256};
+        let task = plan(w, id)?;
+        let job: Job = load(&w.join("verification").join(id).join("job.json"))?;
+        ensure!(
+            job.done
+                && job.chrome_home
+                && job.task == task
+                && stamp(&task.at)? <= OffsetDateTime::now_utc().unix_timestamp(),
+            "expected completed Chrome job"
+        );
+        let record = home::read_metrics(&task)?;
+        println!(
+            "{}",
+            json!({
+                "link":format!("{:x}", Sha256::digest(record.url.as_bytes())),
+                "reading":record.reading,"notified":record.notified,"failed":record.failed,
+                "all":record.all
+            })
+        );
+        return Ok(());
+    }
     if let Command::Recheck { id, output } = cmd {
         check_id(&id)?;
         let mut job: Job = load(&w.join("verification").join(&id).join("job.json"))?;
@@ -524,7 +550,7 @@ pub fn run(w: &Path, cmd: Command) -> Result<()> {
                 attempt(&dir, &mut job, now, None, true)?;
             }
         }
-        Command::Recheck { .. } => unreachable!(),
+        Command::Metrics { .. } | Command::Recheck { .. } => unreachable!(),
         Command::Schedule {
             id,
             article,
@@ -733,6 +759,7 @@ mod tests {
             serde_json::to_vec(&job.task)?,
         )?;
         let out = tempfile::tempdir()?;
+        assert!(run(t.path(), Command::Metrics { id: "demo".into() }).is_err());
         assert!(
             run(
                 t.path(),

@@ -171,6 +171,9 @@ try {
     <div class="publish_hover_content"><a class="weui-desktop-mass-appmsg__title" href="https://mp.weixin.qq.com/s/other">其他</a>已通知10人</div></ul>`);
   const check=at=>p.evaluate("("+inspectPublication.toString()+")("+JSON.stringify({...friday,at})+",true)");
   assert.deepEqual(JSON.parse(await check(friday.at)),{url:"https://mp.weixin.qq.com/s/mock",at:friday.at,delivered:null,failed:0,notified:3,reading:7,all:true});
+  assert.equal(await home(friday,65000,"metrics"),"stale");
+  assert.equal(await home({...friday,brand:"其他"},0,"metrics"),"foreign");
+  assert.equal(await home(friday,0,"metrics"),await check(friday.at));
   assert.equal(await check("2026-12-11 20:00"),"");
   console.log("Chrome fixture passed");
 } finally {

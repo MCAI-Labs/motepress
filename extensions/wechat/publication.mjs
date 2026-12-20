@@ -63,7 +63,8 @@ export function inspectHome(task, mode, now=Date.now()) {
   if(names.some(n=>clean(n.innerText)!==clean(task.brand))) return "foreign";
   if(mode==="preflight") return "ready";
   if(document.readyState!=="complete") return "loading";
-  if(mode==="published"){
+  if(mode==="metrics" && now-performance.timeOrigin>60000) return "stale";
+  if(mode==="published" || mode==="metrics"){
     const record=inspectPublication(task,true);
     if(record.startsWith("{")){
       const value=JSON.parse(record);

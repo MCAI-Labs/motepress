@@ -424,6 +424,7 @@ pub fn generation(dir: &Path, id: &str) -> Result<Option<u64>> {
 pub fn exercise(s: &State, ui: &Desktop) -> Result<()> {
     let temp = tempfile::tempdir()?;
     let mut sandbox = State {
+        feed: Default::default(),
         remote: None,
         workspace: temp.path().into(),
         library: s.library.clone(),

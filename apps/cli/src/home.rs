@@ -110,7 +110,15 @@ pub(super) fn explain(s: &str) -> &'static str {
 }
 
 pub(super) fn read_home(task: &schedule::Task) -> Result<Record> {
-    let s = probe(task, "published")?;
+    read_record(task, "published")
+}
+
+pub(super) fn read_metrics(task: &schedule::Task) -> Result<Record> {
+    read_record(task, "metrics")
+}
+
+fn read_record(task: &schedule::Task, mode: &str) -> Result<Record> {
+    let s = probe(task, mode)?;
     ensure!(s.starts_with('{'), "{}", explain(&s));
     let item: Record = serde_json::from_str(&s).map_err(|_| anyhow::anyhow!("首页记录格式异常"))?;
     ensure!(

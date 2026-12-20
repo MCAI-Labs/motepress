@@ -1,0 +1,146 @@
+//! Keep live homepage counters separate from immutable verification evidence.
+use super::*;
+use std::time::{Duration, Instant};
+
+#[derive(serde::Deserialize)]
+struct Counts {
+    link: String,
+    reading: Option<u64>,
+    notified: Option<u64>,
+    failed: Option<u64>,
+    all: bool,
+}
+impl Counts {
+    fn label(&self, expected: &str) -> Result<String> {
+        ensure!(self.link == expected, "wrong article");
+        let reading = self.reading.context("no reading count")?;
+        let notification = match (self.notified, self.failed) {
+            (Some(n), Some(f)) => format!(
+                "{}已通知 {n} 人   ·   失败 {f} 人",
+                if self.all { "全员 · " } else { "" }
+            ),
+            _ => "通知待核实".into(),
+        };
+        Ok(format!("阅读 {reading}   ·   {notification}"))
+    }
+}
+fn fetch(root: &Path, id: &str, key: &str) -> Result<String> {
+    motepress_core::check_id(id)?;
+    let out = std::process::Command::new(std::env::current_exe()?.with_file_name("motepress"))
+        .arg("--workspace")
+        .arg(root)
+        .args(["verify", "metrics", id])
+        .output()?;
+    ensure!(out.status.success(), "homepage unavailable");
+    let counts: Counts = serde_json::from_slice(&out.stdout)?;
+    counts.label(key)
+}
+
+type Batch = Vec<(String, Option<String>)>;
+
+#[derive(Default)]
+pub struct Feed {
+    pub enabled: bool,
+    last: Option<Instant>,
+    values: BTreeMap<String, (String, String)>,
+    pending: Option<std::sync::mpsc::Receiver<Batch>>,
+}
+impl Feed {
+    pub fn label(&self, key: &str, checked: &str, report: &str) -> String {
+        if let Some((at, value)) = self.values.get(key)
+            && at.as_str() >= checked
+        {
+            return format!("{value}   ·   微信首页 {at}");
+        }
+        format!("{report}   ·   报告 {checked}")
+    }
+    pub fn tick(&mut self, ui: &Desktop, root: &Path) {
+        if !self.enabled {
+            return;
+        }
+        if let Some(rx) = &self.pending {
+            let results = match rx.try_recv() {
+                Ok(v) => v,
+                Err(std::sync::mpsc::TryRecvError::Empty) => return,
+                Err(_) => Vec::new(),
+            };
+            let now = catalog::clock(time::OffsetDateTime::now_utc().unix_timestamp());
+            let total = results.len();
+            let mut ok = 0;
+            for (key, value) in results {
+                if let Some(value) = value {
+                    self.values.insert(key, (now.clone(), value));
+                    ok += 1;
+                }
+            }
+            ui.set_feed_status(
+                if total == 0 || ok != total {
+                    format!("已同步 {ok}/{total} · 部分未更新，请检查微信首页")
+                } else {
+                    format!("微信首页已同步 {ok} 篇 · 每 15 分钟")
+                }
+                .into(),
+            );
+            self.pending = None;
+            self.last = Some(Instant::now());
+            ui.invoke_refresh();
+            return;
+        }
+        if ui.get_review_busy()
+            || ui.get_stale()
+            || self
+                .last
+                .is_some_and(|t| t.elapsed() < Duration::from_secs(900))
+        {
+            return;
+        }
+        let items: Vec<_> = ui
+            .get_stories()
+            .iter()
+            .filter(|s| !s.link_key.is_empty())
+            .map(|s| (s.id.to_string(), s.link_key.to_string()))
+            .collect();
+        if items.is_empty() {
+            return;
+        }
+        let root = root.to_owned();
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.pending = Some(rx);
+        ui.set_feed_status("正在只读同步微信首页…".into());
+        std::thread::spawn(move || {
+            let mut results = Vec::new();
+            for (id, key) in items {
+                let value = fetch(&root, &id, &key).ok();
+                results.push((key, value));
+            }
+            let _ = tx.send(results);
+        });
+    }
+}
+
+#[test]
+fn counters_require_matching_article_and_never_replace_newer_evidence() {
+    let mut c = Counts {
+        link: "abc".into(),
+        reading: Some(0),
+        notified: Some(3),
+        failed: Some(1),
+        all: true,
+    };
+    assert!(c.label("other").is_err());
+    let label = c.label("abc").unwrap();
+    assert!(label.contains("阅读 0") && label.contains("失败 1 人") && !label.contains("送达"));
+    c.reading = None;
+    assert!(c.label("abc").is_err());
+    let mut feed = Feed::default();
+    feed.values
+        .insert("abc".into(), ("2026-01-01 20:00".into(), label));
+    assert!(
+        feed.label("abc", "2026-01-01 20:01", "old")
+            .contains("报告")
+    );
+    assert!(
+        feed.label("abc", "2026-01-01 19:59", "old")
+            .contains("微信首页")
+    );
+}

@@ -25,6 +25,13 @@ pub fn watch(ui: &Desktop, state: Rc<RefCell<State>>) -> slint::Timer {
         Duration::from_millis(150),
         move || {
             let Some(ui) = weak.upgrade() else { return };
+            {
+                let mut data = state.borrow_mut();
+                let State {
+                    feed, workspace, ..
+                } = &mut *data;
+                feed.tick(&ui, workspace);
+            }
             let requested = rx.try_recv().is_ok();
             let interval = if ui.get_slow() {
                 Duration::from_secs(30)

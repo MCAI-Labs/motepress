@@ -143,6 +143,36 @@ fn latest_in(root: &Path, rel: &str, id: &str) -> Result<Option<Value>> {
     );
     Ok(Some(report))
 }
+/// Bind live counters to the exact published article behind the displayed review.
+pub fn published_key(root: &Path, copies: &Path, row: &Entry) -> Result<String> {
+    check_id(&row.id)?;
+    ensure!(
+        row.next.is_empty() && row.state == "已核对公开页",
+        "not published"
+    );
+    let plan = json(root, &format!("schedules/{}.schedule.json", row.id))?;
+    let job = json(root, &format!("verification/{}/job.json", row.id))?;
+    ensure!(
+        job["done"] == true && job["task"] == plan && job["chrome_home"] == true,
+        "inactive"
+    );
+    let report = [
+        latest(root, &row.id)?,
+        latest_in(copies, &format!("rechecks/{}", row.id), &row.id)?,
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|r| {
+        r["plan"] == plan
+            && r["page"]["identity"] == true
+            && r["checked_at"].as_i64().map(clock).as_deref() == Some(row.checked.as_str())
+    })
+    .max_by_key(|r| r["checked_at"].as_i64())
+    .context("no matching report")?;
+    let url = report["url"].as_str().context("missing URL")?;
+    Ok(format!("{:x}", Sha256::digest(url.as_bytes())))
+}
+
 fn metrics(r: &Value) -> String {
     if let Some(issue) = r["issue"].as_str() {
         return format!("需关注 · {issue}");

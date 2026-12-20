@@ -1,6 +1,6 @@
 import { ComboBox, LineEdit, ScrollView, TextEdit, Palette, AboutSlint } from "std-widgets.slint";
 
-export struct Story { can-recheck:bool, draft-title:string, next:string,channels:string,section:string, id:string, title:string, cover:image, at:string, check:string, details:string, state:string, local:bool, review:bool }
+export struct Story { link-key:string, checked:string, counters:string, can-recheck:bool, draft-title:string, next:string,channels:string,section:string, id:string, title:string, cover:image, at:string, check:string, details:string, state:string, local:bool, review:bool }
 export struct Day { label:string, iso:string, booked:bool, today:bool }
 export struct Block { body:string, kind:int, picture:image, ratio:float }
 
@@ -138,6 +138,8 @@ export component Desktop inherits Window {
     in-out property<bool> duplicate;
     in property<string> stats;
     in property<[int]> matches;
+    in property<[int]> published;
+    in-out property<string> feed-status:"本地报告";
     in property<[int]> upcoming;
     in property<[int]> today;
     in property<[string]> locations;
@@ -446,6 +448,33 @@ export component Desktop inherits Window {
                         if root.upcoming.length==0: Note {text:"暂无后续排期";height:56px;}
                     }}
                 }}
+                if root.published.length>0: Card {vertical-stretch:2;min-height:126px;
+                    VerticalLayout {padding:16px;spacing:5px;
+                        HorizontalLayout {height:26px;
+                            Label {text:"已发布文章";font-size:19px;font-weight:700;}
+                            Note {text:root.feed-status+"    /    通知不代表实际送达";horizontal-alignment:right;horizontal-stretch:1;}
+                        }
+                        ScrollView {horizontal-scrollbar-policy:always-off;
+                            VerticalLayout {width:parent.visible-width;alignment:start;
+                                for idx in root.published: Rectangle {height:62px;
+                                    Rectangle {height:1px;background:Colors.line;}
+                                    HorizontalLayout {spacing:14px;padding-top:6px;padding-bottom:4px;
+                                        Image {source:root.stories[idx].cover;width:92px;image-fit:contain;}
+                                        VerticalLayout {
+                                            Label {text:root.stories[idx].title;font-weight:600;}
+                                            Note {text:root.stories[idx].counters;}
+                                        }
+                                        VerticalLayout {width:150px;
+                                            Label {text:root.stories[idx].check;color:Colors.accent;horizontal-alignment:right;font-weight:600;}
+                                            Note {text:root.stories[idx].checked;horizontal-alignment:right;}
+                                        }
+                                    }
+                                    TouchArea {mouse-cursor:pointer;clicked=>{root.page=2;}}
+                                }
+                            }
+                        }
+                    }
+                }
                 Label {text:"渠道状态";font-size:19px;font-weight:700;height:28px;}
                 HorizontalLayout {height:86px;spacing:14px;
                     for name[i] in ["微信公众号","GitHub","Zola"]: Card {

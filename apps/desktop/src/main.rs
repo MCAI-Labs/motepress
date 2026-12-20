@@ -17,6 +17,7 @@ mod desk;
 mod edition;
 mod history;
 mod live;
+mod metrics;
 mod operations;
 mod panels;
 mod preview;
@@ -50,6 +51,8 @@ struct Args {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Profile {
+    #[serde(default)]
+    sync_published: bool,
     wechat: Option<remote::Config>,
     #[serde(default)]
     avatar: Option<PathBuf>,
@@ -80,6 +83,7 @@ struct Document {
     cover: Image,
 }
 struct State {
+    feed: metrics::Feed,
     remote: Option<remote::Config>,
     avatar: Option<Vec<u8>>,
     workspace: PathBuf,
@@ -109,6 +113,11 @@ impl State {
             let section = doc
                 .map(|d| d.draft.section.clone())
                 .unwrap_or_else(|| desk::section(&row.id).into());
+            let key = if row.state == "已核对公开页" && can_recheck {
+                catalog::published_key(&self.workspace, &self.drafts, &row).unwrap_or_default()
+            } else {
+                String::new()
+            };
             let title = if row.at.is_empty() {
                 doc.map(|d| d.draft.title.clone()).unwrap_or(row.title)
             } else {
@@ -125,6 +134,9 @@ impl State {
                 row.delivery
             );
             stories.push(Story {
+                counters: self.feed.label(&key, &row.checked, &row.delivery).into(),
+                checked: row.checked.into(),
+                link_key: key.into(),
                 can_recheck,
                 cover: self
                     .docs
@@ -172,6 +184,15 @@ impl State {
             }
         }
         let today = &data.now[..10];
+        ui.set_published(model(
+            stories
+                .iter()
+                .enumerate()
+                .rev()
+                .filter(|(_, s)| s.state == "已核对公开页" && s.can_recheck)
+                .map(|(i, _)| i as i32)
+                .collect(),
+        ));
         ui.set_upcoming(model(
             stories
                 .iter()
@@ -468,11 +489,14 @@ fn main() -> Result<()> {
             .then(|| base.join("desktop.json"))
             .filter(|p| p.exists())
     });
+    let mut feed = metrics::Feed::default();
     let mut remote = None;
     let mut avatar = None;
     let (workspace, library, default_drafts) = if let Some(path) = &profile {
         let p = Profile::read(path)?;
         if args.verify_ui.is_none() {
+            feed.enabled =
+                cfg!(target_os = "macos") && args.snapshot_checks.is_none() && p.sync_published;
             remote = p.wechat;
         }
         if let Some(pic) = p.avatar {
@@ -528,6 +552,7 @@ fn main() -> Result<()> {
         }
     }
     let mut state = State {
+        feed,
         remote,
         avatar,
         workspace,
