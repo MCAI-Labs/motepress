@@ -32,6 +32,10 @@ pub(super) fn probe(task: &schedule::Task, mode: &str) -> Result<String> {
       set sourceText to read (POSIX file (item 1 of argv)) as «class utf8»
       if application "Google Chrome" is not running then return "offline"
       set answer to "absent"
+      -- Allow time for the first macOS permission prompt, separate from page reads.
+      with timeout of 60 seconds
+        tell application "Google Chrome" to count windows
+      end timeout
       with timeout of 8 seconds
         tell application "Google Chrome"
           repeat with w in windows
@@ -70,7 +74,7 @@ pub(super) fn probe(task: &schedule::Task, mode: &str) -> Result<String> {
         .spawn()?;
     let start = std::time::Instant::now();
     while child.try_wait()?.is_none() {
-        if start.elapsed().as_secs() >= 20 {
+        if start.elapsed().as_secs() >= 80 {
             let _ = child.kill();
             let _ = child.wait();
             anyhow::bail!("Chrome 读取超时，请检查系统授权弹窗")
@@ -79,10 +83,10 @@ pub(super) fn probe(task: &schedule::Task, mode: &str) -> Result<String> {
     }
     let output = child.wait_with_output()?;
     if !output.status.success() {
-        if String::from_utf8_lossy(&output.stderr).contains("-1712") {
-            anyhow::bail!("Chrome 读取超时，请检查系统授权弹窗")
-        }
-        anyhow::bail!("无法读取 Chrome，请检查自动化权限与 Apple Events JavaScript 设置")
+        anyhow::bail!(
+            "{}",
+            automation_error(&String::from_utf8_lossy(&output.stderr))
+        )
     }
     let s = String::from_utf8(output.stdout)?.trim().to_owned();
     Ok(s)
@@ -115,4 +119,31 @@ pub(super) fn read_home(task: &schedule::Task) -> Result<Record> {
         "公开链接或发表时间不匹配"
     );
     Ok(item)
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn automation_error(error: &str) -> &'static str {
+    if error.contains("-1743") || error.contains("-1744") {
+        "未获 Chrome 自动化权限，请检查系统设置中的自动化授权"
+    } else if error.contains("-1712") {
+        "Chrome 响应超时，请确认授权弹窗及浏览器状态"
+    } else if error.contains("JavaScript") {
+        "请在 Chrome 开发者菜单允许 Apple 事件执行 JavaScript"
+    } else {
+        "无法读取 Chrome，请检查自动化权限与 Apple Events JavaScript 设置"
+    }
+}
+
+#[test]
+fn automation_errors_are_specific_and_redacted() {
+    for (raw, expected) in [
+        ("(-1743)", "权限"),
+        ("(-1744)", "权限"),
+        ("(-1712)", "超时"),
+        ("JavaScript", "开发者菜单"),
+        ("other", "无法读取"),
+    ] {
+        let message = automation_error(&format!("secret {raw}"));
+        assert!(message.contains(expected) && !message.contains("secret"));
+    }
 }

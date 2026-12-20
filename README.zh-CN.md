@@ -8,6 +8,8 @@
 
 微信原创稿已在标题下显示作者时，运行 `cargo run --locked -- draft examples/paper-letter.md --native-author --avatar examples/diamond.png`。正文顶栏保留头像、品牌和期号，强调字跟随正文配色。[查看合成示例 HTML](docs/previews/paper-letter.html)。
 
+**v0.8.18** [macOS 桌面版](apps/desktop/README.md) · 增加 Chrome 自动化用途说明，核验签名权限，为系统授权单独预留等待时间。
+
 **v0.8.13～v0.8.17** [验收与日历](docs/platforms/wechat-verify.md) · 在发布日历按篇核对预约和环境，必要时刷新匹配账号的首页。可为新交接包单独注册本机验收，异常时显示原因。不会代为提交或取消微信预约。
 
 **v0.8.10～v0.8.12** [发布后验收](docs/platforms/wechat-verify.md) · 逐篇识别微信发表记录，核验动态原文链接，分列已通知、失败、阅读和实际送达，桌面端可独立复验已结束任务。

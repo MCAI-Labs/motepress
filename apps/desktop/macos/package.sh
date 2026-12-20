@@ -29,11 +29,14 @@ done
 iconutil -c icns "$icons" -o "$app/Contents/Resources/MotePress.icns"
 cp "$exe" "$app/Contents/MacOS/"
 cp "$(dirname "$exe")/motepress" "$app/Contents/MacOS/"
-codesign --force --sign - "$app/Contents/MacOS/motepress"
+identity="${MOTEPRESS_SIGN_IDENTITY:--}"
+sign=(codesign --force --options runtime --sign "$identity")
+automation=(--entitlements apps/desktop/macos/automation.entitlements)
+"${sign[@]}" "${automation[@]}" --identifier org.mcai-labs.motepress.cli "$app/Contents/MacOS/motepress"
 swiftc -O apps/desktop/macos/images.swift -o "$app/Contents/MacOS/MotePressImages"
-codesign --force --sign - "$app/Contents/MacOS/MotePressImages"
+"${sign[@]}" "$app/Contents/MacOS/MotePressImages"
 swiftc -O apps/desktop/macos/preview.swift -o "$app/Contents/MacOS/MotePressPreview"
-codesign --force --sign - "$app/Contents/MacOS/MotePressPreview"
+"${sign[@]}" "$app/Contents/MacOS/MotePressPreview"
 python3 - "$app/Contents/Info.plist" "$version" <<'PY'
 import plistlib, sys
 with open(sys.argv[1], 'wb') as out:
@@ -42,8 +45,9 @@ with open(sys.argv[1], 'wb') as out:
         CFBundleIdentifier="org.mcai-labs.motepress.desktop",
         CFBundleVersion=sys.argv[2], CFBundleShortVersionString=sys.argv[2],
         CFBundleIconFile="MotePress.icns", CFBundlePackageType="APPL",
+        NSAppleEventsUsageDescription="MotePress 需要通过 Google Chrome 读取已登录的微信公众号首页，核对预约、发表记录和通知状态。必要时会刷新首页。",
         NSHighResolutionCapable=True), out)
 PY
-codesign --force --sign - "$app"
-codesign --verify --strict "$app"
+"${sign[@]}" "${automation[@]}" "$app"
+bash apps/desktop/macos/check-signature.sh "$app"
 mv -n "$app" "$dest/"

@@ -8,6 +8,8 @@
 
 For articles that already show the author under the WeChat title, run `cargo run --locked -- draft examples/paper-letter.md --native-author --avatar examples/diamond.png`. The portrait header keeps the brand and issue. Emphasis follows the reader’s text color. [Open the synthetic HTML preview](docs/previews/paper-letter.html).
 
+**v0.8.18** [macOS Desktop](apps/desktop/README.md) · Explicit Apple Events usage description, signed automation entitlements and a separate first-run permission timeout.
+
 **v0.8.13–v0.8.17** [Verification and calendar](docs/platforms/wechat-verify.md) · Check Chrome readiness and compare one reservation on demand. Desktop can register a separate macOS check for a confirmed handoff. Stale account home pages may refresh once. No WeChat reservation changes.
 
 **v0.8.10–v0.8.12** [Publication checks](docs/platforms/wechat-verify.md) · Match individual WeChat records, check dynamic source links and recheck completed jobs from Desktop. Notification counts and confirmed delivery are reported separately.

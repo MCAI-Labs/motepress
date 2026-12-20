@@ -1,6 +1,12 @@
-# MotePress Desktop · v0.8.17
+# MotePress Desktop · v0.8.18
 
 Rust + Slint 桌面正式版。使用系统窗口和软件渲染，日常编辑不启动 HTTP 服务或浏览器。Web Studio 仍可单独运行。
+
+## macOS 自动化与签名
+
+默认使用本机临时签名。若有合适的代码签名证书，可设置 MOTEPRESS_SIGN_IDENTITY 指定签名身份，打包脚本不会申请证书或提交公证。更换签名身份或重新构建临时签名应用后，系统可能再次请求授权。可运行 `bash apps/desktop/macos/check-signature.sh /path/to/MotePress.app` 检查签名、用途说明和各程序的 Apple Events 权限。
+
+首次在发布日历点击「环境预检」时，请核对系统弹窗中的应用和目标浏览器。授权后在同一行点击「核对预约」。若被拒绝，请检查系统设置的「隐私与安全性 → 自动化」以及 Chrome 对 Apple 事件执行 JavaScript 的设置。终端、桌面和后台进程须分别验证。
 
 ## 预约与验收
 
