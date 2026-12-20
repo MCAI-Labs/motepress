@@ -1,4 +1,4 @@
-import { inspectPublication } from "../../extensions/wechat/publication.mjs";
+import { inspectPublication, inspectHome } from "../../extensions/wechat/publication.mjs";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 
@@ -123,6 +123,17 @@ try {
     document.querySelector(".weui-desktop-timer__cancel_pop a").onclick = () => (window.cancelled = true);
   });
   assert.match(await run("read"), /^已预约/);
+  const home=(t,age=0,mode="calendar")=>p.evaluate("(()=>{"+inspectPublication.toString()+";return ("+inspectHome.toString()+")("+JSON.stringify(t)+",'"+mode+"',performance.timeOrigin+"+age+")})()");
+  assert.equal(await home(task,0,"preflight"),"ready");
+  assert.equal(await home({...task,brand:"其他"}),"foreign");
+  assert.equal(await home(task,65000),"stale");
+  assert.equal(await home(task,0,"published"),"stale");
+  assert.equal(await home(task),"unknown");
+  await p.locator("li").evaluate(e=>e.insertAdjacentHTML("beforeend",'<span hidden class="js_status">通知范围 全部用户</span>'));
+  assert.equal(await home(task),"all");
+  assert.equal(await home({...task,audience:"none"}),"scope");
+  assert.equal(await home({...task,at:"2099-12-20 21:00"}),"time");
+  assert.equal(await home({...task,title:"另一个"}),"missing");
   assert.match(await run("locate"), /尚未取消/);
   assert.equal(await p.evaluate(() => window.cancelled), false);
   await p.evaluate(() => {
@@ -140,6 +151,7 @@ try {
   });
   assert.match(await run("locate"), /同名预约/);
   assert.equal(await p.evaluate(() => window.cancelled), false);
+  assert.equal(await home(task),"ambiguous");
   const inspect = () => p.evaluate("(" + inspectPublication.toString() + ")(" + JSON.stringify(task) + ",true)");
   assert.match(await inspect(), /没有唯一/);
   await p.setContent(`<span class="appmsg_account_name">测试号</span><ul><li>

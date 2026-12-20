@@ -52,3 +52,42 @@ export function inspectPublication(task, structured = false) {
   return [info.at,info.url,"已通知 "+(notified??"待核实")+" · 失败 "+(failed??"待核实"),
     "送达 "+(delivered??"待核实")+" · 阅读 "+(reading??"待核实")].join("\n");
 }
+
+// A single, bounded read. The native host may reload only a matching home tab.
+export function inspectHome(task, mode, now=Date.now()) {
+  if(location.origin!=="https://mp.weixin.qq.com" || location.pathname!=="/cgi-bin/home") return "skip";
+  const clean=s=>(s||"").replace(/\s+/g," ").trim();
+  const visible=(s,root=document)=>[...root.querySelectorAll(s)].filter(e=>e.getClientRects().length && e.checkVisibility({visibilityProperty:true,opacityProperty:true}));
+  const names=visible(".appmsg_account_name,.acount_box-nickname,.account_nickname,.weui-desktop-account__nickname,.weui-desktop_name");
+  if(!names.length) return "loading";
+  if(names.some(n=>clean(n.innerText)!==clean(task.brand))) return "foreign";
+  if(mode==="preflight") return "ready";
+  if(document.readyState!=="complete") return "loading";
+  if(mode==="published"){
+    const record=inspectPublication(task,true);
+    if(record.startsWith("{")){
+      const value=JSON.parse(record);
+      if(task.audience==="all" && value.notified===null && now-performance.timeOrigin>60000) return "stale";
+      return record;
+    }
+    if(performance.timeOrigin<Date.parse(task.at.replace(" ","T")+"+08:00")) return "stale";
+    return "missing";
+  }
+  if(performance.timeOrigin<now-60000) return "stale";
+  const rows=visible(".weui-desktop-timer__list > li").filter(r=>
+    visible(".weui-desktop-mass-appmsg__title",r).some(e=>clean(e.innerText)===clean(task.title)));
+  if(rows.length!==1) return rows.length?"ambiguous":"missing";
+  const r=rows[0], time=visible(".weui-desktop-mass__time",r), status=visible(".weui-desktop-mass__status_text",r);
+  if(time.length!==1 || status.length!==1 || visible(".weui-desktop-mass-appmsg__title",r).length!==1) return "ambiguous";
+  const [day,clock]=task.at.split(" "), [y,m,d]=day.split("-").map(Number);
+  const ms=Date.UTC(y,m-1,d), delta=ms/86400000-Math.floor((now+28800000)/86400000);
+  const dates=[day,y+"年"+m+"月"+d+"日",day.replace("-","年").replace("-","月")+"日"];
+  if(delta>=0 && delta<365) dates.push(m+"月"+d+"日",day.slice(5).replace("-","月")+"日");
+  if(delta>=0 && delta<7) dates.push("星期"+"日一二三四五六"[new Date(ms).getUTCDay()]);
+  if(delta>=0 && delta<3) dates.push(["今天","明天","后天"][delta]);
+  if(!dates.some(v=>clean(time[0].innerText)===v+" "+clock)) return "time";
+  const label=clean(status[0].innerText);
+  if(task.audience==="none") return label==="未开启群发通知"?"quiet":"scope";
+  if(task.audience!=="all" || label!=="已开启群发通知") return "scope";
+  return /通知范围\s*全部用户/.test(clean(r.querySelector(".js_status")?.textContent))?"all":"unknown";
+}

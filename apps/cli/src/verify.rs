@@ -20,7 +20,7 @@ pub enum Command {
         /// Approved HTTPS origin for checking the original link.
         #[arg(long)]
         source_origin: Option<String>,
-        /// Also inspect open WeChat home tabs on macOS without navigating.
+        /// Inspect matching home tabs on macOS, refreshing stale home data once.
         #[arg(long)]
         chrome_home: bool,
     },
@@ -38,6 +38,19 @@ pub enum Command {
     },
     /// Run pending checks once. Safe to invoke repeatedly.
     Due,
+    /// Inspect the Chrome environment for one plan, without registering it.
+    Doctor {
+        id: String,
+    },
+    /// Compare one reservation against the signed-in home page.
+    Calendar {
+        id: String,
+    },
+    /// Single handoff only. Never scans other jobs.
+    HandoffDue {
+        id: String,
+        digest: String,
+    },
     List,
     Report {
         id: String,
@@ -181,6 +194,16 @@ fn delivery(dir: &Path, j: &Job, url: &str, now: i64) -> Option<Delivery> {
         .then_some(d)
 }
 
+fn node_bin() -> &'static str {
+    if cfg!(target_os = "macos") {
+        ["/opt/homebrew/bin/node", "/usr/local/bin/node"]
+            .into_iter()
+            .find(|p| Path::new(p).is_file())
+            .unwrap_or("node")
+    } else {
+        "node"
+    }
+}
 fn browser(j: &Job, url: &str, out: &Path) -> Result<Value> {
     use std::process::{Command, Stdio};
     let script = std::env::current_exe()?.with_file_name("audit.mjs");
@@ -192,14 +215,7 @@ fn browser(j: &Job, url: &str, out: &Path) -> Result<Value> {
     } else {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tools/verify/audit.mjs")
     };
-    let node = if cfg!(target_os = "macos") {
-        ["/opt/homebrew/bin/node", "/usr/local/bin/node"]
-            .into_iter()
-            .find(|p| Path::new(p).is_file())
-            .unwrap_or("node")
-    } else {
-        "node"
-    };
+    let node = node_bin();
     let mut child = Command::new(node)
         .arg(script)
         .current_dir(out)
@@ -231,8 +247,11 @@ fn observe(j: &Job, dir: &Path, out: &Path, manual: Option<&str>, now: i64) -> R
     } else {
         ("缺少账号或公开链接", None)
     };
+    let mut problem = None;
     let home = if j.chrome_home {
         home::read_home(&j.task)
+            .map_err(|e| problem = Some(e.to_string()))
+            .ok()
     } else {
         None
     };
@@ -273,7 +292,43 @@ fn observe(j: &Job, dir: &Path, out: &Path, manual: Option<&str>, now: i64) -> R
         && d.as_ref().is_none_or(|v| v.failed == 0 && v.delivered > 0)
         && home.as_ref().is_none_or(|h| h.at == j.task.at);
     Ok(
-        json!({"notification":notification,"home":home,"status":status,"url":url,"page":page,"delivery":d,"complete":complete,"passed":passed}),
+        json!({"home_error":problem,"notification":notification,"home":home,"status":status,"url":url,"page":page,"delivery":d,"complete":complete,"passed":passed}),
+    )
+}
+fn classify<'a>(r: &'a Value, at: &str) -> (&'a str, bool) {
+    if r["home"]["at"].as_str().is_some_and(|v| v != at) {
+        return ("发表时间不一致", false);
+    }
+    if [&r["notification"], &r["delivery"]]
+        .iter()
+        .any(|v| v["failed"].as_u64().unwrap_or(0) > 0)
+    {
+        return ("存在失败通知或送达失败，请核实", false);
+    }
+    if r["url"].is_null() {
+        return (
+            r["home_error"]
+                .as_str()
+                .or_else(|| r["status"].as_str())
+                .unwrap_or("未找到发表记录"),
+            true,
+        );
+    }
+    let page = &r["page"];
+    if page["text"] == false || page["identity"] == false || page["images"] == false {
+        return ("公开页账号、正文或图片与基线不一致", false);
+    }
+    if page["ok"] != true {
+        return ("原文入口、链接或排版检查未通过", true);
+    }
+    if r["complete"] == true && r["notification"]["all"] == false {
+        return ("通知范围异常，请人工核对", false);
+    }
+    (
+        r["home_error"]
+            .as_str()
+            .unwrap_or("通知统计尚未完整，请稍后核实"),
+        true,
     )
 }
 fn render(j: &Job, r: &Value) -> String {
@@ -309,6 +364,9 @@ fn render(j: &Job, r: &Value) -> String {
         stats,
         r["home"]["at"].as_str().unwrap_or("待核实")
     );
+    if let Some(issue) = r["issue"].as_str() {
+        md.push_str(&format!("- 需关注 {issue}\n"));
+    }
     let n = &r["notification"];
     if let Some(notified) = n["notified"].as_u64() {
         md.push_str(&format!("- 微信已通知 {notified} 人，失败 {} 人，范围{}，本机读取时间 {}。此计数不证明终端实际送达。\n",n["failed"],if n["all"]==true{"全部用户"}else{"未核实"},beijing(n["observed_at"].as_i64().unwrap_or_default())));
@@ -335,6 +393,11 @@ fn attempt(dir: &Path, j: &mut Job, now: i64, manual: Option<&str>, automatic: b
     report["checked_at"] = json!(now);
     report["id"] = json!(j.task.id);
     report["plan"] = serde_json::to_value(&j.task)?;
+    if report["passed"] != true {
+        let (issue, retry) = classify(&report, &j.task.at);
+        report["issue"] = json!(issue);
+        report["retryable"] = json!(retry);
+    }
     let mut md = render(j, &report);
     let name = format!("check-{now}");
     let dest = dir.join(&name);
@@ -357,13 +420,22 @@ fn attempt(dir: &Path, j: &mut Job, now: i64, manual: Option<&str>, automatic: b
     save(&dir.join("latest.md"), summary.as_bytes())?;
     if automatic {
         j.attempts += 1;
-        j.done = report["complete"] == true || j.attempts > j.retries;
+        j.done = report["retryable"] != true || j.attempts > j.retries;
         j.next = (j.next + j.interval).max(now + 1);
         save(&dir.join("job.json"), &serde_json::to_vec_pretty(j)?)?;
     }
     if report["passed"] != true {
         save(&dir.join("attention.md"), summary.as_bytes())?;
-        eprintln!("REVIEW {}", j.task.id);
+        eprintln!(
+            "REVIEW {} · {} · {}",
+            j.task.id,
+            report["issue"].as_str().unwrap_or("需复核"),
+            if automatic && !j.done {
+                "等待计划重试"
+            } else {
+                "请人工检查"
+            }
+        );
     } else if dir.join("attention.md").is_file() {
         fs::remove_file(dir.join("attention.md"))?;
     }
@@ -403,12 +475,55 @@ pub fn run(w: &Path, cmd: Command) -> Result<()> {
         lock.try_lock().context("recheck busy")?;
         return attempt(&dir, &mut job, now, None, false);
     }
+    if let Command::Doctor { id } | Command::Calendar { id } = &cmd {
+        let task = plan(w, id)?;
+        let doctor = matches!(cmd, Command::Doctor { .. });
+        if doctor {
+            let dir = std::env::current_exe()?.parent().unwrap().to_owned();
+            let mut script = dir.join("audit.mjs");
+            if !script.is_file() {
+                script = dir.join("../Resources/audit.mjs");
+            }
+            ensure!(script.is_file(), "缺少 audit.mjs");
+            let ok=std::process::Command::new(node_bin()).arg("--input-type=module").arg("-e")
+              .arg("import {chromium} from 'playwright-core';const b=await chromium.launch({channel:'chrome',timeout:6000});await b.close()")
+              .current_dir(script.parent().unwrap()).output().is_ok_and(|o|o.status.success());
+            ensure!(ok, "Node、Playwright 或 Chrome 运行环境不可用");
+        }
+        let result = home::probe(&task, if doctor { "preflight" } else { "calendar" })?;
+        println!("{}", home::explain(&result));
+        ensure!(
+            matches!(result.as_str(), "ready" | "all" | "quiet"),
+            "未核实"
+        );
+        return Ok(());
+    }
     let root = w.join("verification");
     fs::create_dir_all(&root)?;
     let lock = fs::File::create(root.join(".lock"))?;
     lock.try_lock().context("verification busy")?;
     let now = OffsetDateTime::now_utc().unix_timestamp();
     match cmd {
+        Command::Doctor { .. } | Command::Calendar { .. } => unreachable!(),
+        Command::HandoffDue { id, digest } => {
+            use sha2::{Digest, Sha256};
+            let plan = plan(w, &id)?;
+            let bytes = fs::read(w.join(format!("schedules/{id}.schedule.json")))?;
+            ensure!(
+                format!("{:x}", Sha256::digest(bytes)) == digest,
+                "交接计划已变化"
+            );
+            let dir = root.join(&id);
+            let mut job: Job = load(&dir.join("job.json"))?;
+            ensure!(
+                job.task == plan && job.account.is_none() && job.chrome_home,
+                "交接任务不匹配"
+            );
+            if !job.done && now >= job.next {
+                ensure!(now - job.next < 86400, "stale check");
+                attempt(&dir, &mut job, now, None, true)?;
+            }
+        }
         Command::Recheck { .. } => unreachable!(),
         Command::Schedule {
             id,
@@ -509,6 +624,38 @@ mod tests {
             images: 0,
         };
         register(task, None, None, None).unwrap()
+    }
+    #[test]
+    fn handoff_is_bound_and_does_not_poll_other_jobs() {
+        use sha2::{Digest, Sha256};
+        let tmp = tempfile::tempdir().unwrap();
+        let w = tmp.path();
+        let mut j = fixture();
+        j.chrome_home = true;
+        j.next = OffsetDateTime::now_utc().unix_timestamp() + 3600;
+        fs::create_dir_all(w.join("verification/demo")).unwrap();
+        fs::create_dir_all(w.join("verification/other")).unwrap();
+        fs::create_dir_all(w.join("schedules")).unwrap();
+        fs::write(w.join("verification/other/job.json"), b"broken").unwrap();
+        let bytes = serde_json::to_vec(&j.task).unwrap();
+        fs::write(w.join("schedules/demo.schedule.json"), &bytes).unwrap();
+        let job = w.join("verification/demo/job.json");
+        let orig = serde_json::to_vec(&j).unwrap();
+        fs::write(&job, &orig).unwrap();
+        let cmd = |digest| Command::HandoffDue {
+            id: "demo".into(),
+            digest,
+        };
+        assert!(run(w, cmd("wrong".into())).is_err());
+        run(w, cmd(format!("{:x}", Sha256::digest(bytes)))).unwrap();
+        assert_eq!(fs::read(job).unwrap(), orig);
+    }
+    #[test]
+    fn retry_transient_but_stop_on_known_failure() {
+        assert!(classify(&json!({"home_error":"Chrome 读取超时"}), "20:00").1);
+        assert!(!classify(&json!({"url":"x","notification":{"failed":1}}), "20:00").1);
+        assert!(!classify(&json!({"url":"x","page":{"text":false}}), "20:00").1);
+        assert!(classify(&json!({"url":"x","page":{"ok":true}}), "20:00").1);
     }
     #[test]
     fn pending_retry_recovery_and_exhaustion() {

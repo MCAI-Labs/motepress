@@ -131,26 +131,44 @@ fn handoff(s: &State, id: &str, ui: &Desktop, approval: Option<&str>) -> Result<
     }
     run(p, &out, &args)?;
     run(p, &out, &["schedule", "check", "input/article.md"])?;
-    run(
-        p,
-        &out,
-        &[
-            "verify",
-            "schedule",
-            id,
-            "--article",
-            "input/article.md",
-            "--after",
-            "5m",
-        ],
-    )?;
+    let origin = url::Url::parse(source)
+        .ok()
+        .filter(|u| {
+            u.scheme() == "https"
+                && u.domain()
+                    .is_some_and(|h| h.contains('.') && !h.ends_with(".local"))
+                && u.username().is_empty()
+                && u.password().is_none()
+                && u.query().is_none()
+                && u.fragment().is_none()
+                && u.port().is_none()
+        })
+        .map(|u| u.origin().ascii_serialization());
+    ensure!(
+        source.is_empty() || origin.is_some(),
+        "请使用不含凭据、参数或片段的公开 HTTPS 原文链接"
+    );
+    let mut verify = vec![
+        "verify",
+        "schedule",
+        id,
+        "--article",
+        "input/article.md",
+        "--after",
+        "5m",
+        "--chrome-home",
+    ];
+    if let Some(v) = &origin {
+        verify.extend(["--source-origin", v]);
+    }
+    run(p, &out, &verify)?;
     let job = catalog::bytes(&out, &format!("verification/{id}/job.json"))?;
     let v: Value = serde_json::from_slice(&job)?;
     let when = catalog::clock(v["next"].as_i64().context("验收时间异常")?);
     let task = catalog::bytes(&out, &format!("schedules/{id}.schedule.json"))?;
     let key = format!("{:x}", Sha256::digest([task, job].concat()));
     let details = format!(
-        "{}\n{}    {}\n北京时间  {at}    ·    {}\n验收时间  {when}",
+        "{}\n{}    {}\n北京时间  {at}    ·    {}\n验收时间  {when}\n验收将读取微信首页及原文  {source}",
         s.docs[id].draft.title,
         s.docs[id].draft.brand,
         s.docs[id].draft.author,
@@ -358,6 +376,7 @@ pub fn connect(ui: &Desktop, state: Rc<RefCell<State>>) {
         let ui = weak.unwrap();
         let data = state.borrow();
         let s = &*data;
+        ui.set_agent_ticket("".into());
         let old = ticket.take();
         ui.set_confirm_op(-1);
         let result = (|| -> Result<String> {
@@ -435,7 +454,8 @@ pub fn exercise(s: &State, ui: &Desktop) -> Result<()> {
             &format!("handoffs/{id}/verification/{id}/job.json"),
         )?;
         ensure!(
-            v["attempts"] == 0
+            v["chrome_home"] == true
+                && v["attempts"] == 0
                 && v["done"] == false
                 && v["task"]["audience"] == if n % 2 == 0 { "all" } else { "none" }
                 && catalog::clock(v["next"].as_i64().context("no time")?).ends_with(":05"),

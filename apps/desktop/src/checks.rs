@@ -1,0 +1,133 @@
+//! Explicit inspections and per-handoff agents. Never manage the shared scheduler.
+use super::*;
+use std::process::Command;
+
+fn inspect(exe: &Path, base: &Path, op: &str, id: &str) -> Result<String> {
+    let output = Command::new(exe)
+        .arg("--workspace")
+        .arg(base)
+        .args(["verify", op, id])
+        .output()?;
+    let line = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    if !output.status.success() {
+        let reason = String::from_utf8_lossy(&output.stderr);
+        let error = reason.lines().next().unwrap_or("请检查 Chrome 权限");
+        anyhow::bail!("{}", if line.is_empty() { error } else { &line });
+    }
+    Ok(line)
+}
+pub fn connect(ui: &Desktop, state: Rc<RefCell<State>>) {
+    let weak = ui.as_weak();
+    ui.on_inspect(move |key, action| {
+        let ui = weak.unwrap();
+        if ui.get_review_busy() {
+            return;
+        }
+        let data = state.borrow();
+        let handoff = key.is_empty();
+        let id = if handoff {
+            let Ok(id) = panels::current(&ui) else { return };
+            id
+        } else {
+            key.to_string()
+        };
+        if motepress_core::check_id(&id).is_err() {
+            return;
+        }
+        let base = if handoff {
+            data.drafts.join("handoffs").join(&id)
+        } else {
+            data.workspace.clone()
+        };
+        if !base.join(format!("schedules/{id}.schedule.json")).is_file() {
+            ui.set_report("请先导出本地交接包".into());
+            return;
+        }
+        if action >= 2 && !handoff {
+            return;
+        }
+        let mut ticket = format!("{action}:{id}");
+        let mut summary = String::new();
+        if action >= 3 {
+            use sha2::{Digest, Sha256};
+            let Ok(bytes) = catalog::bytes(&base, &format!("schedules/{id}.schedule.json")) else {
+                return;
+            };
+            let Ok(plan) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+                return;
+            };
+            ticket.push_str(&format!("{:x}", Sha256::digest(&bytes)));
+            summary = format!(
+                "{} · {} · {}\n原文 {}\n",
+                plan["brand"], plan["title"], plan["at"], plan["source"]
+            );
+        }
+        if action >= 3 && ui.get_agent_ticket() != ticket.as_str() {
+            ui.set_agent_ticket(ticket.into());
+            ui.set_report(
+                format!(
+                    "{summary}{id} · 再点一次确认{}。仅影响该交接包的本机验收，不改变微信预约。",
+                    if action == 3 { "注册" } else { "移除" }
+                )
+                .into(),
+            );
+            return;
+        }
+        ui.set_agent_ticket("".into());
+        ui.set_review_busy(true);
+        ui.set_probe_id(id.clone().into());
+        ui.set_probe_text("正在核对…".into());
+        if handoff {
+            ui.set_report("正在检查交接包…".into());
+        }
+        let weak = ui.as_weak();
+        std::thread::spawn(move || {
+            let run = || -> Result<String> {
+                ensure!(cfg!(target_os = "macos"), "需要 macOS");
+                let exe = std::env::current_exe()?.with_file_name("motepress");
+                if action < 2 {
+                    return inspect(
+                        &exe,
+                        &base,
+                        if action == 0 { "doctor" } else { "calendar" },
+                        &id,
+                    );
+                }
+                let op = match action {
+                    2 => "status",
+                    3 => "install",
+                    4 => "remove",
+                    _ => anyhow::bail!("无效操作"),
+                };
+                if action == 3 {
+                    inspect(&exe, &base, "doctor", &id)?;
+                    inspect(&exe, &base, "calendar", &id)?;
+                }
+                let out = Command::new("/usr/bin/python3")
+                    .args([
+                        "-I",
+                        "-c",
+                        include_str!("../../../tools/verify/desktop_agent.py"),
+                    ])
+                    .arg(&base)
+                    .arg(&id)
+                    .arg(&exe)
+                    .arg(op)
+                    .output()?;
+                let msg = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                ensure!(!msg.is_empty(), "请检查 macOS Python 3 环境");
+                Ok(msg)
+            };
+            let msg = run().unwrap_or_else(|e| e.to_string());
+            let _ = weak.upgrade_in_event_loop(move |ui| {
+                let now = catalog::clock(time::OffsetDateTime::now_utc().unix_timestamp());
+                let result = format!("{} · {msg}", &now[11..]);
+                ui.set_probe_text(result.clone().into());
+                ui.set_review_busy(false);
+                if handoff && panels::current(&ui).as_deref().ok() == Some(&id) {
+                    ui.set_report(format!("{id} · {result}").into());
+                }
+            });
+        });
+    });
+}

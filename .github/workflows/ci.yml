@@ -23,6 +23,7 @@ jobs:
           cargo fmt --all --check
           cargo clippy --locked --workspace --all-targets -- -D warnings
           cargo test --locked --workspace
+          python3 -B tools/verify/test_desktop_agent.py
       - name: Exercise native Desktop on a synthetic article
         run: |
           cargo build --locked --workspace

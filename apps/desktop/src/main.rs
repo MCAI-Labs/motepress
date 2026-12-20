@@ -12,6 +12,7 @@ use std::{
 };
 mod assets;
 mod calendar;
+mod checks;
 mod desk;
 mod edition;
 mod history;
@@ -298,6 +299,7 @@ fn connect(ui: &Desktop, state: State) -> slint::Timer {
     let state = Rc::new(RefCell::new(state));
     panels::connect(ui, state.clone());
     operations::connect(ui, state.clone());
+    checks::connect(ui, state.clone());
     let weak = ui.as_weak();
     ui.on_pick(move |iso| {
         if let Some(d) = calendar::parse(&iso) {
@@ -534,6 +536,7 @@ fn main() -> Result<()> {
         docs,
     };
     let ui = Desktop::new()?;
+    ui.set_build_version(env!("CARGO_PKG_VERSION").into());
     operations::preferences(&state.drafts, &ui)?;
     workspace::configure(
         &ui,

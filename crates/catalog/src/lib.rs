@@ -144,6 +144,9 @@ fn latest_in(root: &Path, rel: &str, id: &str) -> Result<Option<Value>> {
     Ok(Some(report))
 }
 fn metrics(r: &Value) -> String {
+    if let Some(issue) = r["issue"].as_str() {
+        return format!("需关注 · {issue}");
+    }
     let mut fields = vec![];
     if let Some(n) = r["notification"]["notified"].as_u64() {
         fields.push(format!("已通知 {n} 人"));
