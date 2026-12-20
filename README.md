@@ -8,6 +8,8 @@
 
 For articles that already show the author under the WeChat title, run `cargo run --locked -- draft examples/paper-letter.md --native-author --avatar examples/diamond.png`. The portrait header keeps the brand and issue. Emphasis follows the reader’s text color. [Open the synthetic HTML preview](docs/previews/paper-letter.html).
 
+**v0.8.20** [Desktop daily reports](apps/desktop/README.md) · Local reading history, per-article charts and Markdown reports by Beijing date. Changes compare the first and last readings observed that day.
+
 **v0.8.19** [Desktop overview](apps/desktop/README.md) · Latest verification reports and opt-in, read-only WeChat homepage counters for confirmed publications. See `motepress verify metrics <ID>`.
 
 **v0.8.18** [macOS Desktop](apps/desktop/README.md) · Explicit Apple Events usage description, signed automation entitlements and a separate first-run permission timeout.

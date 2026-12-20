@@ -24,7 +24,7 @@ impl Counts {
         Ok(format!("阅读 {reading}   ·   {notification}"))
     }
 }
-fn fetch(root: &Path, id: &str, key: &str) -> Result<String> {
+fn fetch(root: &Path, id: &str, key: &str) -> Result<Observation> {
     motepress_core::check_id(id)?;
     let out = std::process::Command::new(std::env::current_exe()?.with_file_name("motepress"))
         .arg("--workspace")
@@ -33,14 +33,31 @@ fn fetch(root: &Path, id: &str, key: &str) -> Result<String> {
         .output()?;
     ensure!(out.status.success(), "homepage unavailable");
     let counts: Counts = serde_json::from_slice(&out.stdout)?;
-    counts.label(key)
+    let label = counts.label(key)?;
+    Ok(Observation {
+        label,
+        when: time::OffsetDateTime::now_utc().unix_timestamp(),
+        point: daily::Point {
+            reading: counts.reading.context("missing reading")?,
+            notified: counts.notified,
+            failed: counts.failed,
+            all: counts.all,
+            review: None,
+        },
+    })
 }
 
-type Batch = Vec<(String, Option<String>)>;
+struct Observation {
+    label: String,
+    when: i64,
+    point: daily::Point,
+}
+type Batch = Vec<(String, Option<Observation>)>;
 
 #[derive(Default)]
 pub struct Feed {
     pub enabled: bool,
+    pub archive: daily::Archive,
     last: Option<Instant>,
     values: BTreeMap<String, (String, String)>,
     pending: Option<std::sync::mpsc::Receiver<Batch>>,
@@ -64,12 +81,17 @@ impl Feed {
                 Err(std::sync::mpsc::TryRecvError::Empty) => return,
                 Err(_) => Vec::new(),
             };
-            let now = catalog::clock(time::OffsetDateTime::now_utc().unix_timestamp());
             let total = results.len();
             let mut ok = 0;
             for (key, value) in results {
                 if let Some(value) = value {
-                    self.values.insert(key, (now.clone(), value));
+                    self.archive
+                        .pending
+                        .entry(key.clone())
+                        .or_default()
+                        .insert(value.when, value.point);
+                    self.values
+                        .insert(key, (catalog::clock(value.when), value.label));
                     ok += 1;
                 }
             }

@@ -8,6 +8,8 @@
 
 微信原创稿已在标题下显示作者时，运行 `cargo run --locked -- draft examples/paper-letter.md --native-author --avatar examples/diamond.png`。正文顶栏保留头像、品牌和期号，强调字跟随正文配色。[查看合成示例 HTML](docs/previews/paper-letter.html)。
 
+**v0.8.20** [运营日报](apps/desktop/README.md) · 查看阅读量历史和分篇趋势，按北京时间生成本地 Markdown 日报，标注采样来源与首末变化。
+
 **v0.8.19** [今日概览](apps/desktop/README.md) · 自动汇总已发布文章的复验结果，可选只读同步微信首页阅读和群发通知，支持 `motepress verify metrics <ID>`。
 
 **v0.8.18** [macOS 桌面版](apps/desktop/README.md) · 增加 Chrome 自动化用途说明，核验签名权限，为系统授权单独预留等待时间。

@@ -1,0 +1,385 @@
+//! Private, timestamped observations. Never write to the verification workspace.
+use super::*;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Point {
+    pub reading: u64,
+    pub notified: Option<u64>,
+    pub failed: Option<u64>,
+    pub all: bool,
+    pub review: Option<bool>,
+}
+type Series = BTreeMap<i64, Point>;
+#[derive(Default, Serialize, Deserialize)]
+struct Article {
+    title: String,
+    samples: Series,
+}
+type Book = BTreeMap<String, Article>;
+
+fn atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+    let mut tmp = tempfile::NamedTempFile::new_in(path.parent().context("no directory")?)?;
+    tmp.write_all(bytes)?;
+    tmp.as_file().sync_all()?;
+    tmp.persist(path)?;
+    Ok(())
+}
+
+fn import(
+    base: &Path,
+    rel: &str,
+    story: &Story,
+    plan: &serde_json::Value,
+    series: &mut Series,
+) -> Result<()> {
+    let dir = catalog::file(base, rel)?;
+    if !dir.exists() {
+        return Ok(());
+    }
+    for file in fs::read_dir(dir)? {
+        let file = file?;
+        let name = file.file_name();
+        let Some(t) = name
+            .to_str()
+            .and_then(|s| s.strip_prefix("check-"))
+            .and_then(|s| s.parse::<i64>().ok())
+        else {
+            continue;
+        };
+        if series.contains_key(&t)
+            || t > time::OffsetDateTime::now_utc().unix_timestamp()
+            || catalog::clock(t).as_str() < story.at.as_str()
+        {
+            continue;
+        }
+        let path = format!("{rel}/check-{t}/report.json");
+        if !catalog::file(base, &path)?.exists() {
+            continue;
+        }
+        let r: serde_json::Value = serde_json::from_slice(&catalog::bytes(base, &path)?)?;
+        let Some(url) = r["url"].as_str() else {
+            continue;
+        };
+        if r["checked_at"] != t
+            || r["id"] != story.id.as_str()
+            || &r["plan"] != plan
+            || r["page"]["identity"] != true
+            || r["home"]["url"] != url
+            || format!("{:x}", Sha256::digest(url.as_bytes())) != story.link_key.as_str()
+        {
+            continue;
+        }
+        if let Some(reading) = r["home"]["reading"].as_u64() {
+            series.insert(
+                t,
+                Point {
+                    reading,
+                    notified: r["notification"]["notified"].as_u64(),
+                    failed: r["notification"]["failed"].as_u64(),
+                    all: r["notification"]["all"] == true,
+                    review: r["passed"].as_bool(),
+                },
+            );
+        }
+    }
+    Ok(())
+}
+
+fn count(v: Option<u64>) -> String {
+    v.map(|n| n.to_string()).unwrap_or_else(|| "—".into())
+}
+fn growth(samples: &[(i64, &Point)]) -> Option<i128> {
+    (samples.len() > 1)
+        .then(|| i128::from(samples.last().unwrap().1.reading) - i128::from(samples[0].1.reading))
+}
+fn change(v: Option<i128>) -> String {
+    v.map(|n| if n == 0 { "0".into() } else { format!("{n:+}") })
+        .unwrap_or_else(|| "待比较".into())
+}
+fn scope(p: &Point) -> String {
+    format!(
+        "{}通知 {}   ·   失败 {}",
+        if p.all { "全员" } else { "" },
+        count(p.notified),
+        count(p.failed)
+    )
+}
+fn clock(t: i64) -> String {
+    format!("{}:{:02}", catalog::clock(t), t.rem_euclid(60))
+}
+fn report(book: &Book, date: &str) -> (Daily, String) {
+    let mut rows = Vec::new();
+    let mut total = 0u128;
+    let mut delta = Some(0i128);
+    let mut samples = 0;
+    let mut md = format!(
+        "# 运营日报 · {date}\n\n北京时间。阅读为各篇当日末次累计值，变化为当日首末采样之差，单次采样待比较。通知不代表终端送达。\n\n"
+    );
+    let start = time::Date::parse(
+        date,
+        time::macros::format_description!("[year]-[month]-[day]"),
+    )
+    .expect("internal Beijing date")
+    .midnight()
+    .assume_offset(time::macros::offset!(+8))
+    .unix_timestamp();
+    for article in book.values() {
+        let points: Vec<_> = article
+            .samples
+            .range(start..start + 86400)
+            .map(|(&t, p)| (t, p))
+            .collect();
+        let Some(&(last, p)) = points.last() else {
+            continue;
+        };
+        let diff = growth(&points);
+        delta = delta.zip(diff).map(|(a, b)| a + b);
+        total += u128::from(p.reading);
+        samples += points.len();
+        let review = article
+            .samples
+            .range(..=last)
+            .rev()
+            .find_map(|(&t, p)| {
+                p.review.map(|ok| {
+                    format!(
+                        "{} · {}",
+                        if ok { "复验通过" } else { "需复核" },
+                        catalog::clock(t)
+                    )
+                })
+            })
+            .unwrap_or_else(|| "暂无复验".into());
+        let title = article
+            .title
+            .replace(['\n', '\r'], " ")
+            .replace('<', "&lt;")
+            .replace('[', "\\[");
+        md.push_str(&format!("## {title}\n\n累计阅读 {} · 变化 {} · {} · {review}\n\n| 采样时间 | 阅读 | 已通知 | 失败 | 来源 |\n|---|---:|---:|---:|---|\n",p.reading,change(diff),scope(p)));
+        let peak = points.iter().map(|(_, p)| p.reading).max().unwrap().max(1);
+        let mut bars = Vec::new();
+        for &(t, s) in &points {
+            let stamp = clock(t);
+            let source = if s.review.is_some() {
+                "验收报告"
+            } else {
+                "微信首页"
+            };
+            md.push_str(&format!(
+                "| {} | {} | {} | {} | {source} |\n",
+                &stamp[11..],
+                s.reading,
+                count(s.notified),
+                count(s.failed)
+            ));
+            bars.push(ReadingBar {
+                stamp: stamp[11..].into(),
+                amount: s.reading.to_string().into(),
+                ratio: s.reading as f32 / peak as f32,
+                source: source.into(),
+            });
+        }
+        md.push('\n');
+        rows.push(Trend {
+            title: article.title.as_str().into(),
+            value: p.reading.to_string().into(),
+            growth: change(diff).into(),
+            notice: scope(p).into(),
+            review: review.into(),
+            bars: model(bars),
+        });
+    }
+    let summary = format!(
+        "{} 篇   ·   累计阅读合计 {total}   ·   采样变化 {}   ·   {samples} 个采样点",
+        rows.len(),
+        change(delta)
+    );
+    md.push_str(&summary);
+    (
+        Daily {
+            day: date.into(),
+            summary: summary.into(),
+            rows: model(rows),
+        },
+        md,
+    )
+}
+
+#[derive(Default)]
+pub struct Archive {
+    pub pending: BTreeMap<String, Series>,
+    last: Vec<(String, String, String)>,
+    date: String,
+}
+impl Archive {
+    pub fn update(
+        &mut self,
+        ui: &Desktop,
+        workspace: &Path,
+        drafts: &Path,
+        today: &str,
+    ) -> Result<()> {
+        let stories: Vec<_> = ui
+            .get_stories()
+            .iter()
+            .filter(|s| !s.link_key.is_empty())
+            .collect();
+        let keys: Vec<_> = stories
+            .iter()
+            .map(|s| {
+                (
+                    s.id.to_string(),
+                    s.link_key.to_string(),
+                    s.checked.to_string(),
+                )
+            })
+            .collect();
+        if self.last == keys && self.pending.is_empty() && self.date == today {
+            return Ok(());
+        }
+        let mut book = Book::new();
+        let mut days = std::collections::BTreeSet::new();
+        days.insert(today.to_owned());
+        if !stories.is_empty() {
+            let folder = catalog::file(drafts, "analytics")?;
+            fs::create_dir_all(&folder)?;
+            let path = catalog::file(drafts, "analytics/history.json")?;
+            let mut history: Book = if path.exists() {
+                serde_json::from_slice(&catalog::bytes(drafts, "analytics/history.json")?)?
+            } else {
+                Book::new()
+            };
+            for s in stories {
+                let plan = serde_json::from_slice(&catalog::bytes(
+                    workspace,
+                    &format!("schedules/{}.schedule.json", s.id),
+                )?)?;
+                let key = s.link_key.to_string();
+                let article = history.entry(key.clone()).or_default();
+                article.title = s.title.to_string();
+                import(
+                    workspace,
+                    &format!("verification/{}", s.id),
+                    &s,
+                    &plan,
+                    &mut article.samples,
+                )?;
+                import(
+                    drafts,
+                    &format!("rechecks/{}", s.id),
+                    &s,
+                    &plan,
+                    &mut article.samples,
+                )?;
+                if let Some(batch) = self.pending.get(&key) {
+                    for (&t, p) in batch {
+                        article.samples.entry(t).or_insert_with(|| p.clone());
+                    }
+                }
+                for t in article.samples.keys() {
+                    let stamp = catalog::clock(*t);
+                    ensure!(
+                        stamp.len() == 16
+                            && *t >= 0
+                            && *t <= time::OffsetDateTime::now_utc().unix_timestamp(),
+                        "bad sample"
+                    );
+                    days.insert(stamp[..10].into());
+                }
+            }
+            atomic(&path, &serde_json::to_vec_pretty(&history)?)?;
+            for (_, key, _) in &keys {
+                if let Some(a) = history.remove(key) {
+                    book.insert(key.clone(), a);
+                }
+            }
+        }
+        let mut reports = Vec::new();
+        for day in days.into_iter().rev() {
+            let (daily, md) = report(&book, &day);
+            if daily.rows.row_count() > 0 {
+                let path = catalog::file(drafts, &format!("analytics/{day}.md"))?;
+                if fs::read(&path).ok().as_deref() != Some(md.as_bytes()) {
+                    atomic(&path, md.as_bytes())?;
+                }
+            }
+            reports.push(daily);
+        }
+        let previous = ui.get_reports().row_data(ui.get_day_index() as usize);
+        if ui.get_day_index() > 0 {
+            let index = reports
+                .iter()
+                .position(|r| previous.as_ref().is_some_and(|x| x.day == r.day))
+                .unwrap_or(0);
+            ui.set_day_index(index as i32);
+        }
+        ui.set_reports(model(reports));
+        self.last = keys;
+        self.date = today.into();
+        self.pending.clear();
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn point(n: u64) -> Point {
+        Point {
+            reading: n,
+            notified: Some(3),
+            failed: Some(0),
+            all: true,
+            review: None,
+        }
+    }
+    #[test]
+    fn midnight_and_corrections() {
+        let mut b = Book::new();
+        let a = b.entry("a".into()).or_default();
+        a.samples.insert(57599, point(7));
+        a.samples.insert(57600, point(6));
+        a.samples.insert(57601, point(8));
+        a.samples.insert(57601, point(5));
+        let (_, first) = report(&b, "1970-01-01");
+        assert!(first.contains("待比较") && first.contains("23:59:59"));
+        let (_, next) = report(&b, "1970-01-02");
+        assert!(
+            next.contains("变化 -1") && next.contains("2 个采样点") && !next.contains("23:59:59")
+        );
+        assert_eq!(report(&b, "1970-01-03").0.rows.row_count(), 0);
+    }
+
+    #[test]
+    fn only_matching_verified_reports_survive_restart() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let url = "https://mp.weixin.qq.com/s/example";
+        let s = Story {
+            id: "demo".into(),
+            at: "1970-01-01 08:00".into(),
+            link_key: format!("{:x}", Sha256::digest(url.as_bytes())).into(),
+            ..Default::default()
+        };
+        let plan = serde_json::json!({"id":"demo"});
+        let mut series = Series::new();
+        for t in 1..=4 {
+            let path = root.path().join(format!("checks/check-{t}"));
+            fs::create_dir_all(&path)?;
+            let r = serde_json::json!({"id":"demo","checked_at":t,"plan":if t==2 {serde_json::Value::Null}else{plan.clone()},
+                "url":url,"page":{"identity":t!=3},"home":{"url":if t==4 {"foreign"}else{url},"reading":0},"passed":true});
+            fs::write(path.join("report.json"), serde_json::to_vec(&r)?)?;
+        }
+        import(root.path(), "checks", &s, &plan, &mut series)?;
+        let path = root.path().join("history.json");
+        atomic(&path, &serde_json::to_vec(&series)?)?;
+        let mut restored: Series = serde_json::from_slice(&fs::read(path)?)?;
+        import(root.path(), "checks", &s, &plan, &mut restored)?;
+        assert_eq!(restored, series);
+        assert_eq!(restored.len(), 1);
+        assert_eq!(restored[&1].reading, 0);
+        assert!(restored[&1].notified.is_none());
+        Ok(())
+    }
+}

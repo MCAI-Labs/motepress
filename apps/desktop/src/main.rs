@@ -13,6 +13,7 @@ use std::{
 mod assets;
 mod calendar;
 mod checks;
+mod daily;
 mod desk;
 mod edition;
 mod history;
@@ -258,6 +259,14 @@ impl State {
         );
         ui.set_now(format!("{}:{:02}", data.now, now.second()).into());
         ui.set_stories(model(stories));
+        if self.feed.enabled {
+            ui.set_report_error(
+                self.feed
+                    .archive
+                    .update(ui, &self.workspace, &self.drafts, today)
+                    .is_err(),
+            );
+        }
         desk::filter(ui);
         let date = calendar::parse(&ui.get_selected())
             .or_else(|| calendar::parse(&data.now[..10]))

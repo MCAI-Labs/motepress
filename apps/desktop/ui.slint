@@ -1,6 +1,9 @@
 import { ComboBox, LineEdit, ScrollView, TextEdit, Palette, AboutSlint } from "std-widgets.slint";
 
 export struct Story { link-key:string, checked:string, counters:string, can-recheck:bool, draft-title:string, next:string,channels:string,section:string, id:string, title:string, cover:image, at:string, check:string, details:string, state:string, local:bool, review:bool }
+export struct ReadingBar { stamp:string, amount:string, ratio:float, source:string }
+export struct Trend { title:string, value:string, growth:string, notice:string, review:string, bars:[ReadingBar] }
+export struct Daily { day:string, summary:string, rows:[Trend] }
 export struct Day { label:string, iso:string, booked:bool, today:bool }
 export struct Block { body:string, kind:int, picture:image, ratio:float }
 
@@ -138,6 +141,9 @@ export component Desktop inherits Window {
     in-out property<bool> duplicate;
     in property<string> stats;
     in property<[int]> matches;
+    in property<[Daily]> reports;
+    in property<bool> report-error;
+    in-out property<int> day-index:0;
     in property<[int]> published;
     in-out property<string> feed-status:"本地报告";
     in property<[int]> upcoming;
@@ -181,9 +187,9 @@ export component Desktop inherits Window {
             width:200px;background:#102640;
             VerticalLayout {
                 padding:14px;spacing:2px;
-                for item[i] in ["工作台","今日概览","发布日历","自动验收","内容管理","文章库","创作室","素材库","模板中心","发布管理","微信公众号","GitHub","Zola"]: Rectangle {
-                    property<int> dest:[-1,4,0,2,-1,5,1,9,8,-1,11,13,14][i];
-                    height:dest==-1?32px:35px;
+                for item[i] in ["工作台","今日概览","发布日历","自动验收","运营日报","内容管理","文章库","创作室","素材库","模板中心","发布管理","微信公众号","GitHub","Zola"]: Rectangle {
+                    property<int> dest:[-1,4,0,2,15,-1,5,1,9,8,-1,11,13,14][i];
+                    height:dest==-1?29px:34px;
                     if dest==-1: Note {text:item;x:12px;color:#91a9c5;font-weight:700;}
                     if dest!=-1: Action {rail:true;caption:"   "+item;active:root.page==parent.dest || (parent.dest==11 && root.page==12)||(parent.dest==1 && root.page==10);tap=>{root.page=parent.dest;}}
                 }
@@ -196,13 +202,14 @@ export component Desktop inherits Window {
             padding:22px;spacing:12px;
             HorizontalLayout {
                 height:46px;spacing:14px;
-                Label {text:root.page==4?root.greeting:root.page==13?"GitHub   /   教程":root.page==14?"Zola   /   技术网站":root.page==12?"排期与验收交接":root.page==9?"素材库与封面":root.page==10?"版本历史":root.page==11?"微信公众号":root.page==8?"模板中心":root.page==5?"文章库":root.page==6?"本地新稿":root.page==7?"系统设置":root.page==0?"发布日历":root.page==2?"自动验收":root.page==3?"关于 MotePress":root.headline;font-size:25px;font-weight:800;}
+                Label {text:root.page==15?"运营日报":root.page==4?root.greeting:root.page==13?"GitHub   /   教程":root.page==14?"Zola   /   技术网站":root.page==12?"排期与验收交接":root.page==9?"素材库与封面":root.page==10?"版本历史":root.page==11?"微信公众号":root.page==8?"模板中心":root.page==5?"文章库":root.page==6?"本地新稿":root.page==7?"系统设置":root.page==0?"发布日历":root.page==2?"自动验收":root.page==3?"关于 MotePress":root.headline;font-size:25px;font-weight:800;}
+                if root.page==4: Action {caption:root.report-error?"日报异常":"运营日报  ›";width:116px;tap=>{root.page=15;}}
                 if root.page==1: Action {caption:"版本历史";width:108px;tap=>{root.page=10;}}
                 if root.page==11 || root.page==0: Action {caption:"排期交接";width:108px;tap=>{root.page=12;}}
-                if root.page>=9: Action {caption:"切换文章";width:108px;tap=>{root.page=5;}}
+                if root.page>=9 && root.page!=15: Action {caption:"切换文章";width:108px;tap=>{root.page=5;}}
                 Action {caption:"＋ 新建文章";width:128px;active:true;tap=>{root.duplicate=false;root.page=6;}}
             }
-            if root.page >= 9: VerticalLayout {
+            if root.page >= 9 && root.page!=15: VerticalLayout {
                 spacing:12px;
                 Label { text: root.stories[root.current].id + "     /     " + root.headline; height:32px; font-weight:700; }
                 if root.message!="": Label {text:root.message;color:#db682c;height:28px;}
@@ -417,6 +424,49 @@ export component Desktop inherits Window {
                 }
                 Rectangle {}
             }
+            if root.page == 15: VerticalLayout {
+                spacing:12px;
+                if root.report-error: Note {text:"日报存储异常，保留上次记录。请检查副本目录。";height:28px;color:Colors.accent;}
+                if root.reports.length==0: Note {text:"暂无日报。请在 macOS 工作空间启用已发布文章同步。";}
+                if root.reports.length>0: VerticalLayout {
+                    spacing:12px;
+                    HorizontalLayout {height:40px;spacing:10px;
+                        Action {caption:"‹  较早";width:92px;tap=>{root.day-index=min(root.day-index+1,root.reports.length - 1);}}
+                        Label {text:root.reports[root.day-index].day;width:120px;font-weight:700;horizontal-alignment:center;}
+                        Action {caption:"较新  ›";width:92px;tap=>{root.day-index=max(root.day-index - 1,0);}}
+                        Action {caption:"今天";width:76px;tap=>{root.day-index=0;}}
+                        Note {text:root.feed-status;horizontal-alignment:right;}
+                    }
+                    Card {height:82px;VerticalLayout {padding:14px;spacing:4px;
+                        Label {text:root.reports[root.day-index].summary;font-size:18px;font-weight:700;}
+                        Note {text:"北京时间   ·   当日首末采样差，非全天新增   ·   每篇独立刻度，按采样顺序排列   ·   通知不代表送达";}
+                    }}
+                    if root.reports[root.day-index].rows.length==0: Note {text:"当天还没有可用的阅读记录。";}
+                    ScrollView {horizontal-scrollbar-policy:always-off;VerticalLayout {alignment:start;width:parent.visible-width;spacing:12px;
+                        for trend in root.reports[root.day-index].rows: Card {height:204px;
+                            VerticalLayout {padding:16px;spacing:6px;
+                                HorizontalLayout {height:26px;
+                                    Label {text:trend.title;font-weight:700;font-size:17px;}
+                                    Label {text:"阅读 "+trend.value+"     变化 "+trend.growth;color:Colors.accent;font-weight:700;horizontal-alignment:right;width:215px;}
+                                }
+                                HorizontalLayout {height:21px;
+                                    Note {text:trend.notice;}
+                                    Note {text:trend.review;horizontal-alignment:right;}
+                                }
+                                ScrollView {vertical-scrollbar-policy:always-off;HorizontalLayout {height:105px;spacing:6px;alignment:start;
+                                    for bar in trend.bars: Rectangle {width:100px;
+                                        Rectangle {background:Colors.line;y:66px;height:1px;}
+                                        Rectangle {background:bar.source=="微信首页"?#ff9047:#527ead; x:29px;width:42px;height:bar.ratio * 42px;y:66px - self.height;border-radius:3px;}
+                                        Label {text:bar.amount;y:43px - bar.ratio * 42px;height:22px;horizontal-alignment:center;font-weight:700;}
+                                        Note {text:bar.stamp;y:68px;height:18px;horizontal-alignment:center;}
+                                        Note {text:bar.source;y:86px;height:18px;horizontal-alignment:center;font-size:11px;}
+                                    }
+                                }}
+                            }
+                        }
+                    }}
+                }
+            }
             if root.page == 4: VerticalLayout {
                 spacing:14px;
                 HorizontalLayout {height:98px;spacing:14px;
@@ -457,7 +507,7 @@ export component Desktop inherits Window {
                         ScrollView {horizontal-scrollbar-policy:always-off;
                             VerticalLayout {width:parent.visible-width;alignment:start;
                                 for idx in root.published: Rectangle {height:62px;
-                                    Rectangle {height:1px;background:Colors.line;}
+                                    Rectangle {y:0px;height:1px;background:Colors.line;}
                                     HorizontalLayout {spacing:14px;padding-top:6px;padding-bottom:4px;
                                         Image {source:root.stories[idx].cover;width:92px;image-fit:contain;}
                                         VerticalLayout {
