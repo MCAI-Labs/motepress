@@ -14,6 +14,12 @@ trap 'rm -rf "$tmp"' EXIT
 icons="$tmp/MotePress.iconset"
 app="$tmp/MotePress.app"
 mkdir -p "$icons" "$app/Contents/MacOS" "$app/Contents/Resources"
+cp tools/verify/audit.mjs "$app/Contents/Resources/"
+mkdir "$tmp/runtime"
+cp tools/verify/package*.json "$tmp/runtime/"
+(cd "$tmp/runtime" && npm ci --ignore-scripts --no-audit --no-fund)
+mkdir "$app/Contents/Resources/node_modules"
+cp -R "$tmp/runtime/node_modules/playwright-core" "$app/Contents/Resources/node_modules/"
 swift apps/desktop/macos/render.swift "$PWD/apps/desktop/icon.svg" "$tmp/source.png"
 for size in 16 32 128 256 512; do
     name="$icons/icon_${size}x${size}"

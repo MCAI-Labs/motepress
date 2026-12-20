@@ -28,5 +28,20 @@ try{
   assert.equal(bad.missing,1);
   assert.equal(bad.extra,1);
   assert.equal(bad.ok,false);
+  const source="https://example.org/story/";
+  const dynamic=target=>route=>{
+    if(route.request().url()===source) return route.fulfill({status:200,body:"Story"});
+    assert.equal(route.request().url(),task.url);
+    return route.fulfill({contentType:"text/html; charset=utf-8",body:`
+      <style>body{background:white;color:black}</style>
+      <h1 id="activity-name">模拟标题</h1><div id="js_name">测试账号</div>
+      <article id="js_content">模拟正文</article>
+      <a id="js_view_source" onclick="document.querySelector('section').hidden=false">阅读原文</a>
+      <section hidden><div>即将打开第三方页面</div><button onclick="location.href='${target}'">允许</button></section>`});
+  };
+  const probe={...task,source,sourceOrigin:"https://example.org",images:0,links:[],mobile:false};
+  assert.equal((await audit(probe,dynamic(source))).ok,true);
+  assert.equal((await audit(probe,dynamic(source+"other/"))).source,false);
+  assert.equal((await audit({...probe,sourceOrigin:"https://other.example"},dynamic(source))).reachable,null);
   console.log("Mobile readback verified offline");
 }finally{process.chdir(start);await rm(dir,{recursive:true,force:true});}

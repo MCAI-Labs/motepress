@@ -116,8 +116,10 @@ fn channel_status(root: &Path, id: &str) -> Result<String> {
     ))
 }
 fn latest(root: &Path, id: &str) -> Result<Option<Value>> {
-    let rel = format!("verification/{id}");
-    let dir = file(root, &rel)?;
+    latest_in(root, &format!("verification/{id}"), id)
+}
+fn latest_in(root: &Path, rel: &str, id: &str) -> Result<Option<Value>> {
+    let dir = file(root, rel)?;
     if !dir.try_exists()? {
         return Ok(None);
     }
@@ -140,6 +142,66 @@ fn latest(root: &Path, id: &str) -> Result<Option<Value>> {
         "wrong report"
     );
     Ok(Some(report))
+}
+fn metrics(r: &Value) -> String {
+    let mut fields = vec![];
+    if let Some(n) = r["notification"]["notified"].as_u64() {
+        fields.push(format!("已通知 {n} 人"));
+        if let Some(f) = r["notification"]["failed"].as_u64() {
+            fields.push(format!("失败 {f} 人"));
+        }
+    }
+    if let Some(n) = r["home"]["reading"].as_u64() {
+        fields.push(format!("阅读 {n}"));
+    }
+    if let Some(d) = r["delivery"]["delivered"].as_u64() {
+        fields.push(format!("送达 {d} 人"));
+        if let Some(f) = r["delivery"]["failed"].as_u64() {
+            fields.push(format!("送达失败 {f} 人"));
+        }
+    } else {
+        fields.push("实际送达未核实".into());
+    }
+    fields.join(" · ")
+}
+
+/// Project a newer manual review only when its full plan still matches a completed job.
+pub fn overlay(root: &Path, copies: &Path, row: &mut Entry) -> Result<()> {
+    let id = &row.id;
+    check_id(id)?;
+    let Some(report) = latest_in(copies, &format!("rechecks/{id}"), id)? else {
+        return Ok(());
+    };
+    let plan = json(root, &format!("schedules/{id}.schedule.json"))?;
+    let job = json(root, &format!("verification/{id}/job.json"))?;
+    let t = report["checked_at"].as_i64().context("invalid timestamp")?;
+    if job["done"] != true
+        || job["task"] != plan
+        || report["plan"] != plan
+        || t > OffsetDateTime::now_utc().unix_timestamp()
+        || clock(t) < row.at
+        || latest(root, id)?.is_some_and(|r| r["checked_at"].as_i64().unwrap_or_default() >= t)
+    {
+        return Ok(());
+    }
+    let ok = report["passed"] == true
+        && report["page"]["ok"] == true
+        && report["page"]["identity"] == true;
+    row.checked = clock(t);
+    row.delivery = metrics(&report);
+    row.state = if report["page"]["identity"] == true {
+        "已核对公开页"
+    } else {
+        "待核实"
+    };
+    row.review = !ok || row.channels == "文件异常" || row.check == "原稿信息不一致";
+    row.check = if ok {
+        "复验通过"
+    } else {
+        "复验待核实"
+    }
+    .into();
+    Ok(())
 }
 fn entry(root: &Path, library: &Path, id: String, now: &str) -> Result<Entry> {
     let plan_path = format!("schedules/{id}.schedule.json");
@@ -240,13 +302,9 @@ fn entry(root: &Path, library: &Path, id: String, now: &str) -> Result<Entry> {
                         .into();
                     }
                     review |= r["passed"] != true;
-                    if let (Some(d), Some(f)) = (
-                        r["delivery"]["delivered"].as_u64(),
-                        r["delivery"]["failed"].as_u64(),
-                    ) {
-                        delivery = format!("送达 {d} 人 · 失败 {f} 人");
-                        review |= f > 0;
-                    }
+                    delivery = metrics(&r);
+                    review |= r["delivery"]["failed"].as_u64().unwrap_or_default() > 0
+                        || r["notification"]["failed"].as_u64().unwrap_or_default() > 0;
                 }
                 _ if done || attempts > 0 => {
                     check = "缺少有效报告".into();
@@ -338,4 +396,16 @@ pub fn load(root: &Path, library: &Path) -> Result<Catalog> {
     }
     rows.sort_by_key(|r| (r.at.is_empty(), r.at.clone()));
     Ok(Catalog { rows, invalid, now })
+}
+
+#[test]
+fn notification_is_not_delivery() {
+    let r = serde_json::json!({"notification":{"notified":3,"failed":0},"home":{"reading":7}});
+    let label = metrics(&r);
+    assert!(
+        label.contains("已通知 3 人")
+            && label.contains("失败 0 人")
+            && label.contains("阅读 7")
+            && label.contains("实际送达未核实")
+    );
 }

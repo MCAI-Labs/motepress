@@ -1,6 +1,10 @@
-# MotePress Desktop · v0.8.9
+# MotePress Desktop · v0.8.12
 
-Rust + Slint 桌面正式版。使用系统窗口和软件渲染，不启动 HTTP 服务或浏览器。Web Studio 仍可单独运行。
+Rust + Slint 桌面正式版。使用系统窗口和软件渲染，日常编辑不启动 HTTP 服务或浏览器。Web Studio 仍可单独运行。
+
+## 发布后复验
+
+macOS 打包需要 npm，脚本按锁文件安装 playwright-core 并禁用安装脚本。复验需要本机 Node.js、Chrome、已授权的 Apple Events JavaScript 和已登录目标账号的公众号首页。打开「自动验收」，选择已结束的 Chrome 首页任务进行单篇复验。公开页使用隔离浏览器，访问可能计入阅读。报告写入当前副本目录的 rechecks 子目录，保留原任务历史。详见[验收说明](../../docs/platforms/wechat-verify.md)。
 
 ## 桌面创作
 

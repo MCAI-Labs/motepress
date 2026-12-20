@@ -146,9 +146,20 @@ try {
     <a class="weui-desktop-mass-appmsg__title" href="https://mp.weixin.qq.com/s/mock">样例</a>
     <span class="weui-desktop-mass__time">2099年12月20日 20:01</span>
     <div>送达 8人 失败 0人</div></li></ul>`);
-  assert.deepEqual(JSON.parse(await inspect()),{url:"https://mp.weixin.qq.com/s/mock",at:"2099-12-20 20:01",delivered:8,failed:0});
+  assert.deepEqual(JSON.parse(await inspect()),{url:"https://mp.weixin.qq.com/s/mock",at:"2099-12-20 20:01",delivered:8,failed:0,reading:null,notified:null,all:false});
   await p.locator("li div").evaluate(e=>e.innerText="阅读 9人");
   assert.equal(JSON.parse(await inspect()).delivered,null);
+  const friday={...task,at:"2026-12-18 20:00"};
+  await p.clock.setFixedTime(new Date("2026-12-20T12:00:00Z"));
+  await p.setContent(`<span class="acount_box-nickname">测试号</span><ul class="weui-desktop-mass">
+    <div class="publish_hover_content"><a class="weui-desktop-mass-appmsg__title" href="https://mp.weixin.qq.com/s/mock"><span>样例</span><span class="weui-desktop-key-tag">原创</span></a>
+    <span class="weui-desktop-mass__time">星期五 20:00</span>
+    <div class="js_status">已发表 <span hidden>已通知3人 失败0人 通知范围全部用户</span></div>
+    <div class="appmsg-view">7</div></div>
+    <div class="publish_hover_content"><a class="weui-desktop-mass-appmsg__title" href="https://mp.weixin.qq.com/s/other">其他</a>已通知10人</div></ul>`);
+  const check=at=>p.evaluate("("+inspectPublication.toString()+")("+JSON.stringify({...friday,at})+",true)");
+  assert.deepEqual(JSON.parse(await check(friday.at)),{url:"https://mp.weixin.qq.com/s/mock",at:friday.at,delivered:null,failed:0,notified:3,reading:7,all:true});
+  assert.equal(await check("2026-12-11 20:00"),"");
   console.log("Chrome fixture passed");
 } finally {
   await browser.close();

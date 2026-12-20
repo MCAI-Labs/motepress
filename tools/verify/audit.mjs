@@ -1,6 +1,7 @@
 // Isolated Chrome context. Never attach to a profile, submit forms, or click links.
 import { chromium } from "playwright-core";
 import { createHash } from "node:crypto";
+import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 const digest = s => createHash("sha256").update(s).digest("hex");
 const normalize = s => s.replace(/\s+/g, " ").trim();
@@ -24,6 +25,11 @@ export async function audit(t, fixture) {
     const response=await page.goto(t.url,{waitUntil:"domcontentloaded",timeout:20000});
     if(!response?.ok() || page.url()!==t.url) return {ok:false,error:"链接或重定向异常"};
     await page.locator("#js_content").waitFor({state:"visible"});
+    for(const img of await page.locator("#js_content img").all()){
+      await img.scrollIntoViewIfNeeded({timeout:1200}).catch(()=>{});
+      await page.waitForTimeout(180);
+    }
+    await page.evaluate(()=>window.scrollTo(0,0));
     const actual=await page.evaluate(()=>{
       const root=document.querySelector("#js_content");
       const txt=s=>document.querySelector(s)?.innerText||"";
@@ -46,19 +52,10 @@ export async function audit(t, fixture) {
     }
     const text=digest(actual.body.replace(/\s+/g,""))===t.hash;
     const images=actual.images===t.images;
-    const source=t.source ? actual.source===t.source : null;
+    let source=t.source ? actual.source===t.source : null;
+    const allowed=t.source && t.sourceOrigin && new URL(t.source).origin===t.sourceOrigin &&
+      /^https:\/\/[^/?#@]+\//.test(t.source) && !/[?#]/.test(t.source);
     let reachable=null;
-    // Only the explicitly approved origin may be probed. Do not follow redirects.
-    if(source && t.sourceOrigin && new URL(t.source).origin===t.sourceOrigin &&
-       /^https:\/\/[^/?#@]+\//.test(t.source) && !/[?#]/.test(t.source)){
-      const dest=await browser.newContext({javaScriptEnabled:false,serviceWorkers:"block"});
-      await dest.route("**/*",r=>r.request().url()===t.source && r.request().method()==="GET" &&
-        r.request().isNavigationRequest() ? r.continue():r.abort());
-      const tab=await dest.newPage();
-      reachable=await tab.goto(t.source,{timeout:10000,waitUntil:"domcontentloaded"})
-        .then(r=>!!r?.ok() && tab.url()===t.source).catch(()=>false);
-      await dest.close();
-    }
     const views=[];
     for(const width of t.mobile?[360,390,430]:[390]){
       for(const scheme of t.dark&&t.mobile?["light","dark"]:["light"]){
@@ -92,13 +89,47 @@ export async function audit(t, fixture) {
         views.push({width,scheme,file,...metrics});
       }
     }
+    // Observe the dynamic entry in the isolated context. Block navigation
+    // during the click, then fetch only the exact approved target with no cookies.
+    if(allowed && !actual.source && text && images){
+      const entry=page.locator("#js_view_source");
+      if(await entry.count()===1 && normalize(await entry.innerText())==="阅读原文"){
+        let observed=false;
+        await ctx.route("**/*",route=>{
+          const r=route.request();
+          if(r.method()==="GET" && r.isNavigationRequest() && r.url()===t.source) observed=true;
+          return r.isNavigationRequest()?route.abort():route.fallback();
+        });
+        await entry.click({timeout:2000}).catch(()=>{});
+        const prompt=page.getByText("即将打开第三方页面",{exact:true}).filter({visible:true});
+        if(await prompt.waitFor({timeout:1200}).then(()=>true,()=>false)){
+          const confirm=prompt.locator("xpath=..").getByText("允许",{exact:true}).filter({visible:true});
+          if(await confirm.count()===1) await confirm.click({timeout:2000}).catch(()=>{});
+        }
+        await new Promise(r=>setTimeout(r,2200));
+        source=observed;
+      }
+    }
+    if(allowed && source){
+      const dest=await browser.newContext({javaScriptEnabled:false,serviceWorkers:"block"});
+      try{
+        if(fixture){
+          await dest.route("**/*",fixture);
+          const tab=await dest.newPage();
+          reachable=await tab.goto(t.source,{timeout:5000}).then(r=>!!r?.ok()&&tab.url()===t.source,()=>false);
+        }else{
+          reachable=await dest.request.get(t.source,{timeout:10000,maxRedirects:0})
+            .then(r=>r.ok()&&r.url()===t.source,()=>false);
+        }
+      }finally{await dest.close();}
+    }
     const ok=text && images && t.links!==null && !missing && !links.length &&
       (!t.source || (source && reachable)) && views.every(v=>!v.broken&&!v.overflow&&!v.lowContrast&&!v.unknownContrast);
     return {ok:!!ok,identity:true,text,images,source,reachable,missing:t.links?missing:null,
       extra:t.links?links.length:null,views};
   } finally {await browser.close();}
 }
-if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
+if(process.argv[1] && import.meta.url===pathToFileURL(realpathSync(process.argv[1])).href){
   const timer=setTimeout(()=>process.exit(1),90000);
   try {
     let input="";

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "MotePress · 微信草稿助手",
   "description": "在当前公众号编辑器核对原稿，辅助草稿设置、定时发表和预约核对。",
-  "version": "0.5.4",
+  "version": "0.8.12",
   "permissions": ["activeTab", "scripting"],
   "action": {"default_popup": "popup.html"}
 }

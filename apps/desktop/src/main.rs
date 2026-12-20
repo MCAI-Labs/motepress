@@ -42,6 +42,9 @@ struct Args {
     /// Run an isolated window exercise and write snapshots into a new directory
     #[arg(long)]
     verify_ui: Option<PathBuf>,
+    /// Capture the verification dashboard in a new local directory, without running checks.
+    #[arg(long, conflicts_with = "verify_ui")]
+    snapshot_checks: Option<PathBuf>,
 }
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -91,7 +94,12 @@ impl State {
         let initial = ui.get_now().is_empty();
         let mut stories = vec![];
         let old = ui.get_stories().row_data(ui.get_current() as usize);
-        for row in data.rows {
+        for mut row in data.rows {
+            if catalog::overlay(&self.workspace, &self.drafts, &mut row).is_err() {
+                row.review = true;
+                row.check = "复验记录异常".into();
+            }
+            let can_recheck = row.attempts > 0 && row.next.is_empty() && !row.at.is_empty();
             if row.local && !self.docs.contains_key(&row.id) {
                 let doc = Document::open(&self.library, &self.drafts, &row.id, &row.source, true)?;
                 self.docs.insert(row.id.clone(), doc);
@@ -106,7 +114,7 @@ impl State {
                 row.title
             };
             let details = format!(
-                "{}   ·   {} 次   ·   {}",
+                "{}   ·   自动 {} 次   ·   {}",
                 if row.next.is_empty() {
                     &row.checked
                 } else {
@@ -116,6 +124,7 @@ impl State {
                 row.delivery
             );
             stories.push(Story {
+                can_recheck,
                 cover: self
                     .docs
                     .get(&row.id)
@@ -363,6 +372,49 @@ fn connect(ui: &Desktop, state: State) -> slint::Timer {
             }
         });
     });
+    let data = state.clone();
+    let weak = ui.as_weak();
+    ui.on_recheck(move |id| {
+        let ui = weak.unwrap();
+        if ui.get_review_busy() || !ui.get_stories().iter().any(|s| s.id == id && s.can_recheck) {
+            return;
+        }
+        let data = data.borrow();
+        let workspace = data.workspace.clone();
+        let Ok(output) = catalog::file(&data.drafts, "rechecks") else {
+            ui.set_status("复验目录异常".into());
+            return;
+        };
+        ui.set_review_busy(true);
+        ui.set_status(format!("{id} · 正在只读复验，请保持微信后台首页打开").into());
+        let weak = ui.as_weak();
+        let id = id.to_string();
+        std::thread::spawn(move || {
+            let run = || -> Result<bool> {
+                fs::create_dir_all(&output)?;
+                let result = std::process::Command::new(
+                    std::env::current_exe()?.with_file_name("motepress"),
+                )
+                .arg("--workspace")
+                .arg(workspace)
+                .args(["verify", "recheck", &id, "--output"])
+                .arg(output)
+                .output()?;
+                ensure!(result.status.success(), "recheck not available");
+                Ok(result.stderr.is_empty())
+            };
+            let message = match run() {
+                Ok(true) => "复验通过",
+                Ok(false) => "需复核，请检查 Chrome 登录及公开页",
+                Err(_) => "无法复验，请核对任务是否已结束并启用首页核验",
+            };
+            let _ = weak.upgrade_in_event_loop(move |ui| {
+                ui.set_status(format!("{id} · {message}").into());
+                ui.set_review_busy(false);
+                ui.invoke_refresh();
+            });
+        });
+    });
     live::watch(ui, state)
 }
 fn check_output(path: &Path, workspace: &Path, library: &Path) -> Result<()> {
@@ -483,11 +535,21 @@ fn main() -> Result<()> {
     };
     let ui = Desktop::new()?;
     operations::preferences(&state.drafts, &ui)?;
-    workspace::configure(&ui, &state, profile.as_deref(), args.verify_ui.is_some())?;
+    workspace::configure(
+        &ui,
+        &state,
+        profile.as_deref(),
+        args.verify_ui.is_some() || args.snapshot_checks.is_some(),
+    )?;
     state.apply(&ui, catalog::load(&state.workspace, &state.library)?)?;
     if let Some(output) = &args.verify_ui {
         verify::editions(&state, output)?;
         operations::exercise(&state, &ui)?;
+    }
+    if let Some(dest) = args.snapshot_checks {
+        check_output(&dest, &state.workspace, &state.library)?;
+        fs::create_dir(&dest)?;
+        return verify::snapshot(&ui, dest);
     }
     let _refresh = connect(&ui, state);
     if let Some(output) = args.verify_ui {

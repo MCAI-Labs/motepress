@@ -9,6 +9,9 @@ pub(super) struct Record {
     pub at: String,
     pub delivered: Option<u64>,
     pub failed: Option<u64>,
+    pub notified: Option<u64>,
+    pub reading: Option<u64>,
+    pub all: bool,
 }
 
 #[cfg(not(target_os = "macos"))]

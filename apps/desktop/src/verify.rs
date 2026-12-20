@@ -405,3 +405,18 @@ pub fn exercise(ui: &Desktop, output: PathBuf) -> Result<()> {
     ui.run()?;
     result.replace(Ok(()))
 }
+
+pub fn snapshot(ui: &Desktop, out: PathBuf) -> Result<()> {
+    ui.set_page(2);
+    let weak = ui.as_weak();
+    let target = out.clone();
+    slint::Timer::single_shot(Duration::from_millis(700), move || {
+        if let Some(ui) = weak.upgrade() {
+            let _ = capture(&ui, &target, "checks");
+        }
+        let _ = slint::quit_event_loop();
+    });
+    ui.run()?;
+    ensure!(out.join("checks.png").is_file(), "snapshot failed");
+    Ok(())
+}
