@@ -128,6 +128,14 @@ class Maintenance(unittest.TestCase):
         self.assertEqual(db.execute("SELECT count(*) FROM legacy").fetchone(),(1,))
         db.close()
         self.assertIn("无旧配置", retire())
+        task.write_text(json.dumps(dict(task=plan, done=False, attempts=0)))
+        before = task.read_bytes()
+        actions = calls.copy()
+        report = ns["dashboard"](self.root, self.drafts, self.home, fake)
+        self.assertIn("等待验收", report)
+        self.assertNotIn("保留旧服务", report)
+        self.assertEqual(task.read_bytes(), before)
+        self.assertEqual(calls, actions)
 
     def test_recovery(self):
         vault = self.home/"store"

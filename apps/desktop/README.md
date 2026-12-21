@@ -1,4 +1,4 @@
-# MotePress Desktop · v0.8.58
+# MotePress Desktop · v0.8.65
 
 Rust + Slint 桌面正式版。使用系统窗口和软件渲染，日常编辑不启动 HTTP 服务或浏览器。Web Studio 仍可单独运行。
 
@@ -197,3 +197,16 @@ apps/desktop/macos/package.sh "$HOME/Applications/MotePress"
 ```
 
 工作区包含 schedules 和 verification，稿件库包含 articles。编辑副本保存在 drafts 指定的专用目录。刷新只更新列表、日历和验收信息，已打开的文章保留本地编辑内容。应用退出后刷新停止，已有独立验收任务不受影响。
+
+## 稳定性回归
+
+使用三个离线样稿。工作区和稿件库都应使用隔离副本，测试不读取账号配置。指定的 EXE 为桌面端可执行文件的绝对路径。
+
+```sh
+python3 -B tools/verify/desktop_restart.py "$EXE" "$WORKSPACE" "$LIBRARY"
+"$EXE" --workspace "$WORKSPACE" --library "$LIBRARY" --verify-ui "$NEW_OUTPUT"
+```
+
+第一条命令使用 `--verify-ui DIR --verify-restart -` 创建三个固定测试位置。后续进程读取上一轮的 studio-session.json，检查标签顺序、固定状态、中文选区、源文位置和预览目标误差（最多 1 个逻辑像素）。脚本在临时目录中运行，结束后清除副本。第二条命令另做滚轮双向联动、编辑、撤销和重排测试，输出目录必须尚不存在。合成键盘事件不能代替系统输入法实测。
+
+macOS 交付前在临时目录复制旧应用，校验签名并保留原件。用 `bash apps/desktop/macos/package.sh "$STAGE"` 生成新包，在临时安装路径切换版本，执行上述两项检查，再还原旧包并核对版本、内容和签名。对比测试前后的文章、排期和验收目录。不要在此流程中安装后台任务或连接线上账号。

@@ -12,6 +12,8 @@ for n in range(1, 4):
     long_body = ""
     for i in range(10):
         long_body += f"## 观察 {i}\n\n中文、Rust 与跨行文本 " + "测量记录 " * 12 + "\n\n"
+        if n == 1:
+            long_body += f"![中文图示 {i}](diamond.png)\n\n"
         if n == 2:
             long_body += "| 编号 | 读数 | 说明 |\n| --- | --- | --- |\n| 甲 | 42 | " + "很长的字段" * 8 + " |\n\n"
         if n == 3:

@@ -87,6 +87,7 @@ export component Desktop inherits Window {
     Timer { interval:1000ms;running:true;triggered=>{root.checkpoint();} }
     in property<bool> can-reopen;
     callback activate-tab(string);
+    callback tab-measured();
     callback tab-action(string,bool);
     callback measure-row(bool,int,float);
     in-out property<int> layout-tick;
@@ -115,6 +116,9 @@ export component Desktop inherits Window {
     in-out property<bool> numbers:true;
     in-out property<bool> sync-scroll:true;
     in-out property<float> scroll-ratio;
+    in-out property<bool> restoring;
+    in-out property<int> restore-frame;
+    in-out property<float> preview-error;
     in-out property<bool> focus-search;
     pure callback format-text(string,int,int,string)->Snippet;
     pure callback line-at(string,int)->int;
@@ -1024,11 +1028,13 @@ export component Desktop inherits Window {
                                 property<float> progress:max(0,min(1,-self.content-y / max(1px,self.content-height - self.visible-height)));
                                 property<float> extent:max(0,(self.content-height - self.visible-height)/1px);
                                 // macOS wheel events can report scrolled before the viewport moves.
-                                changed content-y=>{if Math.abs(self.progress - root.scroll-ratio) * self.extent>0.5 {root.scroll-ratio=self.progress;}}
+                                changed content-y=>{if !root.restoring && self.extent>0 && Math.abs(self.progress - root.scroll-ratio) * self.extent>0.5 {root.scroll-ratio=self.progress;}}
                                 // Reapply the restored fraction when the window finishes sizing.
                                 // The source can wrap again even if the fraction has not changed.
                                 changed sync-target => {if Math.abs(self.content-y - self.sync-target)>0.5px {self.content-y=self.sync-target;}}
                                 property<length> sync-target:-root.scroll-ratio * self.extent * 1px;
+                                property<int> frame:root.restore-frame;
+                                changed frame=>{self.content-y=self.sync-target;}
                                 property<float> measured: self.progress;
                                 changed measured=>{root.source-progress=self.measured;}
                                 editor:=TextInput {
@@ -1046,6 +1052,7 @@ export component Desktop inherits Window {
                                         self.set-selection-offsets(root.safe-offset(self.text,root.mark),root.safe-offset(self.text,root.point));
                                         root.scroll-ratio=saved;
                                         source.content-y=-root.scroll-ratio * source.extent * 1px;
+                                        root.tab-measured();
                                     }
                                     property<string> article-id:root.stories[root.current].id;
                                     changed article-id => {self.enter-tab();}
@@ -1085,9 +1092,11 @@ export component Desktop inherits Window {
                                         root.insert(change.body);
                                     }
                                     cursor-position-changed(pos)=>{
-                                        if pos.y+source.content-y<0px {source.content-y=-pos.y;}
-                                        if pos.y+source.content-y+24px>source.visible-height {source.content-y=min(0px,source.visible-height - pos.y - 24px);}
-                                        root.scroll-ratio=source.progress;
+                                        if !root.restoring {
+                                            if pos.y+source.content-y<0px {source.content-y=-pos.y;}
+                                            if pos.y+source.content-y+24px>source.visible-height {source.content-y=min(0px,source.visible-height - pos.y - 24px);}
+                                            root.scroll-ratio=source.progress;
+                                        }
                                     }
                                     // The text input rejects synthetic text while Command/Control is down.
                                     property<string> pending-style;
@@ -1169,10 +1178,18 @@ export component Desktop inherits Window {
                                 horizontal-scrollbar-policy:always-off;
                                 property<float> extent:max(0,(self.content-height - self.visible-height)/1px);
                                 property<length> target:-1px * root.project(root.scroll-ratio * source.extent,source.extent,self.extent,false,root.layout-tick);
+                                property<float> drift:Math.abs(self.target - self.content-y)/1px;
+                                changed drift=>{root.preview-error=self.drift;}
                                 property<bool> linked:root.sync-scroll;
                                 changed linked=>{if self.linked {self.content-y=self.target;}}
                                 changed target=>{if root.sync-scroll {self.content-y=self.target;}}
-                                changed content-y=>{root.preview-progress=-self.content-y/max(1px,self.content-height - self.visible-height);if root.sync-scroll && self.extent>0 && source.extent>0 && Math.abs(self.content-y - self.target)>0.5px {root.scroll-ratio=root.project(-self.content-y/1px,source.extent,self.extent,true,root.layout-tick)/max(1,source.extent);}}
+                                changed content-y=>{
+                                    root.preview-progress=max(0,min(1,-self.content-y/max(1px,self.content-height - self.visible-height)));
+                                    // Only feed an independent scroll back to the editor.
+                                    if !root.restoring && self.linked && self.extent>0 && source.extent>0 && self.drift>0.5 {
+                                        root.scroll-ratio=root.project(-self.content-y/1px,source.extent,self.extent,true,root.layout-tick)/source.extent;
+                                    }
+                                }
                                 VerticalLayout {
                                     width:parent.visible-width;padding:14px;spacing:0px;alignment:start;
                                     if root.headline!="":Label {text:root.headline;wrap:word-wrap;font-size:21px;font-weight:800;color:device.ink;}

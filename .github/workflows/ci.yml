@@ -4,8 +4,12 @@ permissions:
   contents: read
 jobs:
   verify:
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
@@ -14,6 +18,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install Slint build and headless display dependencies
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-dev libxi-dev libxcursor-dev libxrandr-dev libwayland-dev libx11-dev fonts-noto-cjk xvfb xauth
@@ -36,7 +41,15 @@ jobs:
           done
           target/debug/motepress --workspace "$demo" schedule plan "$fixtures/1.md" --at '2099-01-06 20:00'
           target/debug/motepress --workspace "$demo" verify schedule WX-001 --article "$fixtures/1.md" --after 5m
-          timeout 210s xvfb-run -a -s "-screen 0 1440x960x24" target/debug/motepress-desktop --workspace "$demo" --verify-ui "$RUNNER_TEMP/desktop-ui"
+          desktop() {
+            if [ "$RUNNER_OS" = Linux ]; then
+              timeout 420s xvfb-run -a -s "-screen 0 1440x960x24" "$@"
+            else
+              "$@"
+            fi
+          }
+          desktop python3 -B tools/verify/desktop_restart.py "$PWD/target/debug/motepress-desktop" "$demo" "$demo"
+          desktop target/debug/motepress-desktop --workspace "$demo" --verify-ui "$RUNNER_TEMP/desktop-ui"
           for n in 1 2; do
             test -s "$RUNNER_TEMP/desktop-ui/restored-$n.png"
             test -s "$RUNNER_TEMP/desktop-ui/wheel-$n.png"
@@ -59,15 +72,18 @@ jobs:
           node --test tests/chrome/*.test.mjs
           node --input-type=module --check < extensions/wechat/popup.js
       - name: Exercise scheduling in Chrome with intercepted navigation
+        if: runner.os == 'Linux'
         run: |
           npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
           node tests/chrome/schedule-browser.mjs
           node tools/verify/test.mjs
       - name: Exercise read-only Studio in Chrome
+        if: runner.os == 'Linux'
         run: |
           cargo build --locked --workspace
           node tests/chrome/studio-browser.mjs
       - name: Exercise the isolated Studio editor in Chrome
+        if: runner.os == 'Linux'
         run: node tests/chrome/editor-browser.mjs
       - name: Follow the README
         run: |

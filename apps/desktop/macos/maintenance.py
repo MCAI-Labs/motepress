@@ -265,7 +265,13 @@ def dashboard(workspace, drafts, home, run):
         if any(s.startswith("旧版采集") for s in out):
             out.append(migration(workspace, drafts, home, run))
         else:
-            out.append("验收全部通过 · %d 项" % verify_gate(workspace, drafts))
+            out.append("旧版采集 · 未发现旧配置")
+            try:
+                out.append("验收全部通过 · %d 项" % verify_gate(workspace, drafts))
+            except ValueError as err:
+                out.append(str(err).removesuffix("，保留旧服务") if type(err) == ValueError else "验收记录异常")
+            except (KeyError, OSError, IndexError, TypeError):
+                out.append("验收记录异常")
     except ValueError as err:
         out.append(str(err) if type(err) == ValueError else "旧服务资料异常，保留原件")
     except (KeyError, OSError, IndexError, TypeError, plistlib.InvalidFileException):

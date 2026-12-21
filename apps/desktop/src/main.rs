@@ -31,6 +31,7 @@ mod organize;
 mod panels;
 mod preview;
 mod remote;
+mod restart;
 mod revise;
 mod session;
 mod studio;
@@ -79,6 +80,9 @@ struct Args {
     /// Run an isolated window exercise and write snapshots into a new directory
     #[arg(long)]
     verify_ui: Option<PathBuf>,
+    /// Restore a synthetic session (-) or a prior probe checkpoint and switch ten times.
+    #[arg(long,requires_all=["verify_ui","workspace"],conflicts_with="profile")]
+    verify_restart: Option<PathBuf>,
     /// Capture the verification dashboard in a new local directory, without running checks.
     #[arg(long, conflicts_with = "verify_ui")]
     snapshot_checks: Option<PathBuf>,
@@ -702,7 +706,14 @@ fn main() -> Result<()> {
         &ui,
         tasks::load(&state.workspace, &state.library, &state.drafts)?,
     )?;
-    if let Some(output) = &args.verify_ui {
+    let probe = args
+        .verify_restart
+        .as_deref()
+        .map(|prior| restart::prepare(&state, prior))
+        .transpose()?;
+    if let Some(output) = &args.verify_ui
+        && probe.is_none()
+    {
         verify::editions(&state, output)?;
         operations::exercise(&state, &ui)?;
     }
@@ -738,7 +749,9 @@ fn main() -> Result<()> {
     let copies = state.drafts.clone();
     let _refresh = connect(&ui, state);
     studio::connect(&ui, &copies)?;
-    if let Some(output) = args.verify_ui {
+    if let Some(seed) = probe {
+        restart::run(&ui, seed)
+    } else if let Some(output) = args.verify_ui {
         verify::exercise(&ui, output)
     } else {
         ui.run()?;

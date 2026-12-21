@@ -111,6 +111,11 @@ impl Layout {
         phone: f32,
         back: bool,
     ) -> f32 {
+        // Both directions must use the same strictly monotone anchors.
+        // A collapsed pane has no invertible mapping during reflow.
+        if source <= 0. || phone <= 0. || !pos.is_finite() {
+            return 0.;
+        }
         let swap = |a, b| if back { (b, a) } else { (a, b) };
         let end = swap(source, phone);
         let mut last = (0., 0.);
@@ -163,7 +168,6 @@ pub fn connect(ui: &Desktop, dir: &Path) -> Result<()> {
     let weak = ui.as_weak();
     let mut last = saved;
     let restore = last.active.clone();
-    let restored_position = last.positions.get(&restore).map_or(0., |v| v.0);
     ui.on_checkpoint(move || {
         let ui = weak.unwrap();
         // The backup helper hashes the entire copy directory before and after
@@ -207,19 +211,28 @@ pub fn connect(ui: &Desktop, dir: &Path) -> Result<()> {
         let position = t.activate(id.clone(), ui.get_scroll_ratio());
         t.display(&ui);
         ui.set_scroll_ratio(position);
-        // Binding new text resets the native caret and scroll offset. Restore only
-        // once Slint has committed that change, and never after another switch.
+        // The first frame commits wrapped text and native selection geometry.
+        ui.set_restore_frame(ui.get_restore_frame().wrapping_add(1));
+        ui.set_restoring(true);
+
+        ui.set_offset(0);
+    });
+    let weak = ui.as_weak();
+    ui.on_tab_measured(move || {
+        let ui = weak.unwrap();
+        let tick = ui.get_restore_frame();
         let weak = ui.as_weak();
-        let tabs = store.clone();
+        // Let the text binding and selection callbacks finish first. Stale
+        // measurements cannot override input or a more recent tab.
         slint::Timer::single_shot(std::time::Duration::ZERO, move || {
             if let Some(ui) = weak.upgrade()
-                && ui.get_page() == 1
-                && tabs.borrow().active == id
+                && ui.get_restoring()
+                && ui.get_restore_frame() == tick
             {
-                ui.set_scroll_ratio(position);
+                ui.set_restore_frame(tick.wrapping_add(1));
+                ui.set_restoring(false);
             }
         });
-        ui.set_offset(0);
     });
     let weak = ui.as_weak();
     ui.on_tab_action(move |id, close| {
@@ -293,27 +306,7 @@ pub fn connect(ui: &Desktop, dir: &Path) -> Result<()> {
             .project(ui.get_blocks().iter().map(|b| b.row), pos, src, dst, back)
     });
     if !restore.is_empty() {
-        ui.invoke_tab_action(restore.clone().into(), false);
-        // The first macOS window layout can reset both scroll views after the
-        // zero-delay tab callback. Reapply a lost offset after layout settles,
-        // only while the restored document and selection are still untouched.
-        if restored_position > 0. {
-            let weak = ui.as_weak();
-            let initial = (ui.get_mark(), ui.get_point(), ui.get_markdown());
-            slint::Timer::single_shot(std::time::Duration::from_millis(150), move || {
-                if let Some(ui) = weak.upgrade()
-                    && ui.get_page() == 1
-                    && ui
-                        .get_stories()
-                        .row_data(ui.get_current() as usize)
-                        .is_some_and(|story| story.id == restore.as_str())
-                    && (ui.get_mark(), ui.get_point(), ui.get_markdown()) == initial
-                    && ui.get_scroll_ratio() == 0.
-                {
-                    ui.set_scroll_ratio(restored_position);
-                }
-            });
-        }
+        ui.invoke_tab_action(restore.into(), false);
     }
     Ok(())
 }
@@ -343,6 +336,21 @@ mod tests {
         t.arrange("c", 0);
         t.close("c");
         assert_eq!(t.open.len(), 2);
+    }
+    #[test]
+    fn round_trip_skips_missing_and_repeated_anchors() {
+        let layout = Layout {
+            rows: BTreeMap::from([(0, 0.), (1, 24.), (2, 64.), (3, 90.)]),
+            blocks: BTreeMap::from([(0, 0.), (1, 120.), (2, 120.), (3, 240.), (4, 310.)]),
+        };
+        let project = |x, back| layout.project([0, 1, 2, 99, 3].into_iter(), x, 100., 350., back);
+        for i in 0..=1000 {
+            let x = i as f32 / 10.;
+            assert!((project(project(x, false), true) - x).abs() < 0.001);
+        }
+        assert_eq!(project(-3., true), 0.);
+        assert_eq!(project(121., false), 350.);
+        assert_eq!(layout.project([1].into_iter(), 24., 0., 350., false), 0.);
     }
     #[test]
     fn tall_image_and_reflow() {

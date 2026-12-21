@@ -66,6 +66,19 @@ pub fn connect(ui: &Desktop, state: Rc<RefCell<State>>) {
     let weak = ui.as_weak();
     let data = state.clone();
     ui.window().on_winit_window_event(move |_, event| {
+        use winit::event::WindowEvent as Event;
+        if let Some(ui) = weak.upgrade()
+            && matches!(
+                event,
+                Event::MouseInput { .. }
+                    | Event::MouseWheel { .. }
+                    | Event::KeyboardInput { .. }
+                    | Event::Touch(_)
+                    | Event::Ime(_)
+            )
+        {
+            ui.set_restoring(false);
+        }
         if let winit::event::WindowEvent::DroppedFile(path) = event
             && let Some(ui) = weak.upgrade()
             && ui.get_page() == 9
