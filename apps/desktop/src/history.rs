@@ -68,7 +68,7 @@ fn difference(a: &Draft, b: &Draft) -> String {
             b.media.len()
         ));
     }
-    if a.theme != b.theme {
+    if a.theme != b.theme || a.preset != b.preset {
         lines.push("模板已变化".into());
     }
     if a.markdown != b.markdown {

@@ -466,6 +466,8 @@ fn step(ui: &Desktop, out: &Path, n: usize) -> Result<bool> {
                     ui.set_page(11);
                 }
                 5 => {
+                    ui.invoke_wechat(5);
+                    ensure!(ui.get_wx_detail().contains("合集"), "preflight missing");
                     ui.invoke_wechat(0);
                     ensure!(
                         ui.get_wx_detail().contains("离线演练通过"),

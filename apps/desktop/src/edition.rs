@@ -39,6 +39,7 @@ pub fn generate(
             "原文链接需要 HTTPS"
         );
     }
+    let avatar = avatar.filter(|_| d.preset.portrait);
     if wechat {
         ensure!(
             a.meta.cover.is_some(),
@@ -53,6 +54,7 @@ pub fn generate(
             "",
             Byline::Native,
         )?
+        .typeset(d.preset.size, d.preset.gap, d.preset.sans, d.preset.palette)?
         .mobile_preview();
         if width != 390 {
             let which = if width == 360 { "small" } else { "large" };
@@ -70,7 +72,8 @@ pub fn generate(
         }
         return Ok(html);
     }
-    let theme = find(THEMES.get(d.theme as usize).context("invalid theme")?.0)?;
+    let mut theme = find(THEMES.get(d.theme as usize).context("invalid theme")?.0)?;
+    d.preset.apply(&mut theme)?;
     let portrait = avatar.map(|bytes| format!("data:image/jpeg;base64,{}", STANDARD.encode(bytes)));
     a.markdown = a.markdown.replace("[[signature]]", "").replace(
         "[[tutorial]]",

@@ -122,6 +122,23 @@ pub fn pictures(lib: &Path, dir: &Path, d: &Draft) -> Result<(preview::Pictures,
         .unwrap_or_default();
     Ok((pictures, cover))
 }
+fn used(markdown: &str) -> std::collections::BTreeSet<String> {
+    let arena = comrak::Arena::new();
+    let doc = comrak::parse_document(&arena, markdown, &comrak::Options::default());
+    doc.descendants()
+        .filter_map(|n| match &n.data.borrow().value {
+            comrak::nodes::NodeValue::Image(link) => Some(link.url.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn image_references() {
+    let u = used("![alt][key]\n\n[key]: <a.png> \"图\"\n\n`![](code.png)` [link](b.png)");
+    assert_eq!(u.into_iter().collect::<Vec<_>>(), ["a.png"]);
+}
+
 pub fn list(state: &State, ui: &Desktop, id: &str) -> Result<()> {
     let d = state.docs.get(id).context("请选择文章")?;
     let mut all = d.pictures.clone();
@@ -134,12 +151,17 @@ pub fn list(state: &State, ui: &Desktop, id: &str) -> Result<()> {
             }
         }
     }
+    let usage_index: BTreeMap<_, _> = state
+        .docs
+        .iter()
+        .map(|(key, doc)| (key.as_str(), used(&doc.draft.markdown)))
+        .collect();
     let items = all
         .into_iter()
         .map(|(key, picture)| {
             let usage = if d.draft.cover == key {
                 "当前封面"
-            } else if d.draft.markdown.contains(&format!("]({key})")) {
+            } else if usage_index[id].contains(&key) {
                 "正文使用"
             } else if !d.pictures.contains_key(&key) {
                 "共享素材"
@@ -157,7 +179,7 @@ pub fn list(state: &State, ui: &Desktop, id: &str) -> Result<()> {
                         return None;
                     }
                     let cover = doc.draft.cover == key;
-                    let body = doc.draft.markdown.contains(&format!("]({key})"));
+                    let body = usage_index[other.as_str()].contains(&key);
                     (cover || body).then(|| {
                         format!(
                             "{other} {}{}",

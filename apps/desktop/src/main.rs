@@ -19,6 +19,7 @@ mod calendar;
 mod checks;
 mod collector;
 mod daily;
+mod designer;
 mod desk;
 mod edition;
 mod history;
@@ -382,6 +383,7 @@ impl State {
             ui.set_section(d.section.as_str().into());
             ui.set_source_url(d.url.as_str().into());
             ui.set_theme(d.theme);
+            d.preset.show(ui);
             ui.set_markdown(d.markdown.as_str().into());
             ui.set_stats(desk::stats(&d.markdown).into());
             ui.set_blocks(model(preview::render(&d.markdown, &doc.pictures)));
@@ -423,6 +425,7 @@ fn connect(ui: &Desktop, state: State) -> slint::Timer {
     revise::connect(ui);
 
     assist::connect(ui);
+    designer::connect(ui);
     panels::connect(ui, state.clone());
     operations::connect(ui, state.clone());
     if !ui.get_isolated() {

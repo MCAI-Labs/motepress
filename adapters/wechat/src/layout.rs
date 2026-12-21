@@ -394,6 +394,43 @@ impl Plan {
     pub fn preview(&self) -> String {
         self.render_preview(false)
     }
+    /// Bounded paper-letter controls. Keep adaptive emphasis in dark mode.
+    pub fn typeset(mut self, size: u8, gap: u8, sans: bool, palette: u8) -> Result<Self> {
+        ensure!(
+            (15..=20).contains(&size) && [12, 16, 20, 24].contains(&gap) && palette <= 2,
+            "invalid typography"
+        );
+        self.html = self
+            .html
+            .replacen(
+                "font-size:17px;line-height:2;padding:22px",
+                &format!("font-size:{size}px;line-height:2;padding:22px"),
+                1,
+            )
+            .replace(
+                "margin:0 0 20px;line-height:2;",
+                &format!("margin:0 0 {gap}px;line-height:2;"),
+            );
+        if sans {
+            self.html = self.html.replacen(
+                "font-family:Songti SC,STSong,SimSun,serif",
+                "font-family:sans-serif",
+                1,
+            );
+        }
+        if palette != 0 {
+            self.html = self.html.replace(
+                "1px solid #b89977",
+                if palette == 1 {
+                    "1px solid #074f91"
+                } else {
+                    "1px solid #156553"
+                },
+            );
+        }
+        self.payload("preview", &vec!["x".repeat(256); self.images.len()])?;
+        Ok(self)
+    }
     pub fn mobile_preview(&self) -> String {
         self.render_preview(true)
     }

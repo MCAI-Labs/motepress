@@ -123,6 +123,8 @@ pub fn rehearse(mut candidate: Plan) -> Result<()> {
     let revision = review.revision.context("no comparison")?;
     ensure!(run(Some("invalid")).is_err(), "stale approval accepted");
     ensure!(run(Some(&revision))?.status == "updated", "update failed");
+    let saved = recover_text(root.path(), "offline", &candidate.title)?;
+    ensure!(saved.contains("模拟旧摘要"), "previous backup missing");
     ensure!(run(None)?.revision.is_none(), "not stable after readback");
     Ok(())
 }
@@ -155,4 +157,56 @@ fn changed_media_requires_new_receipts() -> Result<()> {
     plan.images[0].data.push(0);
     assert!(check(&plan).is_err());
     Ok(())
+}
+
+/// Return plain text only. Never inject saved HTML into the editor or post it.
+pub fn recovery(workspace: &Path, account: &str, title: &str) -> Result<String> {
+    motepress_core::check_id(account)?;
+    let app = api::credential(account, "appid")?;
+    recover_text(workspace, &app, title)
+}
+fn recover_text(root: &Path, app: &str, title: &str) -> Result<String> {
+    let folder = root
+        .join("wechat")
+        .join(format!("{:x}", Sha256::digest(app)));
+    ensure!(
+        folder.canonicalize()?
+            == root
+                .canonicalize()?
+                .join("wechat")
+                .join(format!("{:x}", Sha256::digest(app))),
+        "invalid backup root"
+    );
+    let mut files = Vec::new();
+    for entry in fs::read_dir(folder)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with("before-sync-")
+            && name.ends_with(".json")
+            && entry.file_type()?.is_file()
+            && entry.metadata()?.len() < 8_000_000
+        {
+            files.push((entry.metadata()?.modified()?, entry.path()));
+        }
+    }
+    files.sort();
+    for (_, path) in files.into_iter().rev() {
+        let record: Value = serde_json::from_slice(&fs::read(path)?)?;
+        let old = &record["news_item"][0];
+        if old["title"] != title {
+            continue;
+        }
+        let html = old["content"].as_str().context("backup body")?;
+        let text = Html::parse_fragment(html)
+            .root_element()
+            .text()
+            .collect::<Vec<_>>()
+            .join("\n");
+        return Ok(format!(
+            "最近同标题备份 · 仅供复制核对，未修改草稿\n{title}\n{}\n{text}",
+            old["digest"].as_str().unwrap_or("")
+        ));
+    }
+    anyhow::bail!("没有同标题备份")
 }

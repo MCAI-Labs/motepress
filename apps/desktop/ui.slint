@@ -227,6 +227,14 @@ export component Desktop inherits Window {
     in-out property<string> filter:"全部状态";
     in-out property<string> new-id;
     in-out property<int> theme:1;
+    in-out property<int> size-choice:2;
+    in-out property<int> gap-choice:2;
+    in-out property<int> tint;
+    in-out property<bool> sans;
+    in-out property<bool> portrait-on:true;
+    in-out property<string> preset-json;
+    in property<string> preset-status;
+    callback customize(int);
     in-out property<int> phone-width:390;
     in-out property<bool> fields;
     in-out property<bool> phone-dark;
@@ -448,9 +456,11 @@ export component Desktop inherits Window {
                     Note {text:"已排期文章禁止在线写入。同步仅操作草稿，不发布、不群发。";height:24px;}
                     HorizontalLayout {spacing:12px;
                         Action {caption:"微信预览";tap=>{root.export-html(2);}}
+                        Action {caption:"稿件预检";tap=>{root.wechat(5);}}
                         Action {caption:"离线演练";active:true;tap=>{root.wechat(0);}}
                         if root.online: Action {caption:"读取草稿";tap=>{root.wechat(1);}}
                         if root.online: Action {caption:"核对新建";tap=>{root.wechat(2);}}
+                        if root.online: Action {caption:"备份取文";tap=>{root.wechat(6);}}
                         if root.online: Action {caption:"比较原草稿";tap=>{root.wechat(3);}}
                     }
                     TextEdit {text:root.wx-detail;read-only:true;wrap:word-wrap;}
@@ -573,6 +583,23 @@ export component Desktop inherits Window {
                         }
                         cardhover:=TouchArea {mouse-cursor:pointer;clicked=>{if root.stories[root.current].local {root.theme=i;root.edit();root.page=1;}}}
                     }
+                }
+                if root.current>=0 && root.current<root.stories.length && root.stories[root.current].local: VerticalLayout {spacing:8px;
+                    HorizontalLayout {height:38px;spacing:8px;
+                        ComboBox {model:["15 px","16 px","17 px","18 px","19 px","20 px"];current-index <=> root.size-choice;}
+                        ComboBox {model:["段距 12","段距 16","段距 20","段距 24"];current-index <=> root.gap-choice;}
+                        ComboBox {model:["原色","海蓝","松绿"];current-index <=> root.tint;}
+                        Action {caption:root.sans?"无衬线":"模板字体";tap=>{root.sans=!root.sans;}}
+                        Action {caption:root.portrait-on?"显示头像":"隐藏头像";tap=>{root.portrait-on=!root.portrait-on;}}
+                        Action {caption:"应用并保存";active:true;tap=>{root.customize(3);}}
+                    }
+                    HorizontalLayout {height:38px;spacing:8px;
+                        LineEdit {text <=> root.preset-json;placeholder-text:"粘贴或复制模板 JSON";}
+                        Action {caption:"导入";tap=>{root.customize(1);}}
+                        Action {caption:"导出";tap=>{root.customize(2);}}
+                        Action {caption:"重置";tap=>{root.customize(0);}}
+                    }
+                    Note {text:root.preset-status;height:22px;}
                 }
                 Rectangle {}
             }
@@ -1192,7 +1219,7 @@ export component Desktop inherits Window {
                     }
                     if !root.writing: device:=Card {
                         width:root.phone-width * 1px + 12px;
-                        property<color> accent:root.phone-dark ? #ffb996 : [#b7470d,#a04b32,#65e7ae,#09786f,#843708][root.theme];
+                        property<color> accent:root.phone-dark ? #ffb996 : root.theme!=2 && root.tint!=0?(root.tint==1?#074f91:#156553): [#b7470d,#a04b32,#65e7ae,#09786f,#843708][root.theme];
                         property<color> ink:root.phone-dark || root.theme==2 ? #f0f3fa : [#102b4c,#513a2b,#e7f1ff,#163b3b,#17191f][root.theme];
                         background:root.phone-dark ? #17202c : [#ffffff,#fffaf1,#0c1827,#ffffff,#fffef9][root.theme];
                         VerticalLayout {
@@ -1233,12 +1260,12 @@ export component Desktop inherits Window {
                                                 cell-text:=Label {x:4px;width:max(1px,parent.width - 8px);text:cell;wrap:word-wrap;font-size:14px;color:device.ink;}
                                             }
                                         }
-                                        property<length> gap:b.kind>=5 || b.code-line?0px:12px;
+                                        property<length> gap:b.kind>=5 || b.code-line?0px:(4 + root.gap-choice * 4)*1px;
                                         height:self.gap + (b.kind>=5?max(36px,grid.min-height):b.kind == 3 ? self.width * b.ratio : b.kind==4?rich-copy.preferred-height + 10px:copy.preferred-height + (b.code-line?4px:10px));
-                                        rich-copy:=StyledText {visible:b.kind==4;width:parent.width;text:b.rich;default-font-size:16px;default-color:device.ink;link-color:device.accent;}
+                                        rich-copy:=StyledText {visible:b.kind==4;width:parent.width;text:b.rich;default-font-size:(15 + root.size-choice)*1px;default-color:device.ink;link-color:device.accent;}
                                         background:b.kind == 2 ? (root.phone-dark ? #29394d : [#eff5fc,#f5eadc,#162639,#e7f5f1,#fff3c8][root.theme]) : transparent;
                                         copy:=Label {
-                                            visible:b.kind<4;x:b.code-line?6px:0px;width:parent.width - 2 * self.x;text:b.body;font-family:b.code-line?"Menlo":"";wrap:word-wrap;font-size:b.kind == 1 ? 20px : b.code-line?14px:16px;
+                                            visible:b.kind<4;x:b.code-line?6px:0px;width:parent.width - 2 * self.x;text:b.body;font-family:b.code-line?"Menlo":"";wrap:word-wrap;font-size:b.kind == 1 ? 20px : b.code-line?14px:(15 + root.size-choice)*1px;
                                             font-weight:b.kind == 1 ? 700 : 400;
                                             color:b.kind==1?device.accent:device.ink;
                                         }

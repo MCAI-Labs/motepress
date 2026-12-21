@@ -32,10 +32,11 @@ fn plan(state: &State, id: &str) -> Result<Plan> {
         "paper-letter",
         &d.digest,
         &d.url,
-        state.avatar.as_deref(),
+        state.avatar.as_deref().filter(|_| d.preset.portrait),
         "",
         Byline::Native,
-    )
+    )?
+    .typeset(d.preset.size, d.preset.gap, d.preset.sans, d.preset.palette)
 }
 struct Ticket {
     id: String,
@@ -68,6 +69,15 @@ fn prepare(
     }
 
     let doc = state.docs.get(&id).context("文章已关闭")?;
+    if op == 6 {
+        let title = doc.draft.title.clone();
+        return Ok(Box::new(move || {
+            Ok((
+                desktop::recovery(&cfg.receipts, &cfg.account, &title)?,
+                None,
+            ))
+        }));
+    }
     allowed(state, &id, &doc.draft)?;
     ensure!(
         desk::disk(&state.drafts, &id)? == doc.stamp && doc.baseline == doc.draft,
@@ -133,9 +143,10 @@ fn prepare(
         };
         Ok((
             format!(
-                "{title}\n{}   {}\n{}",
+                "{title}\n{}   {}\n{}\n{}",
                 r.status,
                 r.changed_before.join(" · "),
+                r.excerpt,
                 if confirm.is_some() {
                     "确认后备份并更新原草稿"
                 } else {
@@ -145,6 +156,42 @@ fn prepare(
             confirm,
         ))
     }))
+}
+fn editorial(d: &desk::Draft) -> String {
+    let mut lines = vec![desk::stats(&d.markdown)];
+    for (pattern, hint) in [
+        ("沐辰AI", "沐宸AI"),
+        ("Github", "GitHub"),
+        ("AGENT.md", "AGENTS.md"),
+        ("Rust语言语言", "Rust 语言"),
+    ] {
+        if d.title.contains(pattern) || d.markdown.contains(pattern) {
+            lines.push(format!("请核对 {pattern} → {hint}"));
+        }
+    }
+    if d.url.is_empty() {
+        lines.push("缺少原文链接".into());
+    }
+    if d.markdown.matches("[[signature]]").count() > 1
+        || (!d.author.is_empty() && d.markdown.contains(&format!("—— {}", d.author)))
+    {
+        lines.push("请检查重复署名".into());
+    }
+    if d.theme != 1 {
+        lines.push("微信同步需要切换至纸上来信".into());
+    }
+    lines.push("原创声明、创作来源和合集需在微信后台核对，当前状态未知。链接仅检查格式。".into());
+    lines.join("\n")
+}
+#[test]
+fn local_check() {
+    let d = desk::Draft {
+        title: "沐辰AI".into(),
+        markdown: "[[signature]] [[signature]]".into(),
+        ..Default::default()
+    };
+    let message = editorial(&d);
+    assert!(message.contains("沐宸AI") && message.contains("重复署名") && message.contains("未知"));
 }
 pub fn connect(ui: &Desktop, state: Rc<RefCell<State>>) {
     let ticket = std::sync::Arc::new(std::sync::Mutex::new(None::<Ticket>));
@@ -161,6 +208,15 @@ pub fn connect(ui: &Desktop, state: Rc<RefCell<State>>) {
         let start = || -> Result<()> {
             let id = panels::current(&ui)?;
             let data = state.borrow();
+            if op == 5 {
+                let summary = editorial(&data.docs.get(&id).context("请选择文章")?.draft);
+                let result = match plan(&data, &id) {
+                    Ok(p) => format!("封面与排版检查通过 · {} 张内文图片", p.images.len()),
+                    Err(e) => format!("排版检查未通过 · {e}"),
+                };
+                ui.set_wx_detail(format!("{summary}\n{result}").into());
+                return Ok(());
+            }
             if op == 0 {
                 desktop::rehearse(plan(&data, &id)?)?;
                 ui.set_wx_detail(

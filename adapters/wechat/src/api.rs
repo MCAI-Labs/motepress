@@ -76,7 +76,7 @@ fn field(data: &Value, key: &str) -> Result<String> {
 }
 
 #[cfg(target_os = "macos")]
-fn credential(account: &str, key: &str) -> Result<String> {
+pub(super) fn credential(account: &str, key: &str) -> Result<String> {
     let output = std::process::Command::new("/usr/bin/security")
         .args([
             "find-generic-password",
@@ -99,7 +99,7 @@ fn credential(account: &str, key: &str) -> Result<String> {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn credential(_: &str, _: &str) -> Result<String> {
+pub(super) fn credential(_: &str, _: &str) -> Result<String> {
     bail!("live access requires macOS Keychain")
 }
 

@@ -103,6 +103,8 @@ pub struct SyncReport {
     pub revision: Option<String>,
     #[serde(skip)]
     summary: String,
+    #[serde(skip)]
+    pub excerpt: String,
 }
 
 pub(super) fn run(
@@ -199,6 +201,7 @@ pub(super) fn run_mode(
     let outcome = |status, summary, revision| SyncReport {
         status,
         links: links.clone(),
+        excerpt: excerpt(&old, &new),
         summary,
         revision,
         images: plan.images.len(),
@@ -277,4 +280,32 @@ pub(super) fn run_mode(
     verified.links = links::compare(&wanted, after["news_item"][0]["content"].as_str().unwrap());
     verified.summary = format!("updated and verified · links {:?}", verified.links);
     Ok(verified)
+}
+
+fn excerpt(old: &str, new: &str) -> String {
+    if old == new {
+        return "可见文字一致".into();
+    }
+    let count = old
+        .chars()
+        .zip(new.chars())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let clip = |v: &str| {
+        v.chars()
+            .skip(count.saturating_sub(12))
+            .take(90)
+            .collect::<String>()
+    };
+    format!(
+        "忽略空白，第 {} 字起不同\n微信  {}\n本地  {}",
+        count + 1,
+        clip(old),
+        clip(new)
+    )
+}
+#[test]
+fn diff_excerpt() {
+    assert!(excerpt("这是甲", "这是乙").contains("第 3 字"));
+    assert_eq!(excerpt("你好", "你好"), "可见文字一致");
 }

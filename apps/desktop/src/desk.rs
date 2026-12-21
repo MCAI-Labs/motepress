@@ -15,6 +15,8 @@ pub struct Draft {
     pub markdown: String,
     pub theme: i32,
     #[serde(default)]
+    pub preset: designer::Preset,
+    #[serde(default)]
     pub media: Vec<String>,
     #[serde(default)]
     pub cover: String,
@@ -78,6 +80,7 @@ impl Document {
                 std::mem::take(&mut article.markdown)
             };
             Draft {
+                preset: Default::default(),
                 source: original.into(),
                 media: vec![],
                 cover: String::new(),
@@ -91,6 +94,7 @@ impl Document {
                 theme: 1,
             }
         };
+        draft.preset.validate()?;
         if draft.cover.is_empty() {
             draft.cover = article.meta.cover.unwrap_or_default();
         }
@@ -124,7 +128,8 @@ impl Document {
         }
         let structural = self.baseline.media != self.draft.media
             || self.baseline.cover != self.draft.cover
-            || self.baseline.theme != self.draft.theme;
+            || self.baseline.theme != self.draft.theme
+            || self.baseline.preset != self.draft.preset;
         let due = self
             .last_snapshot
             .is_none_or(|t| t.elapsed().as_secs() >= 30);
@@ -291,6 +296,7 @@ impl State {
         draft.section = ui.get_section().into();
         draft.url = ui.get_source_url().into();
         draft.theme = ui.get_theme();
+        draft.preset = designer::Preset::from_ui(ui)?;
         draft.brand = ui.get_brand().into();
         if draft.markdown != ui.get_markdown().as_str() {
             draft.markdown = ui.get_markdown().into();
