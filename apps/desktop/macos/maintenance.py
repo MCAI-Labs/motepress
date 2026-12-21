@@ -332,8 +332,13 @@ def dashboard(workspace, drafts, home, run, bundled=None):
                 continue
             probe = run("print", "gui/%d/%s" % (os.getuid(), label))
             state = "已加载" if probe.returncode == 0 and str(path) in probe.stdout else "未确认加载"
-            last = re.search(r"last exit code = (\d+)", probe.stdout)
-            out.append(name+" · "+state+(" · 上次退出码 "+last[1] if last else ""))
+            last = re.search(r"last exit code = (-?\d+)", probe.stdout)
+            health = " · 尚无退出记录"
+            if last:
+                health = " · 上次退出码 " + last[1]
+                if last[1] != "0":
+                    health += "（需检查）"
+            out.append(name + " · " + state + health)
         except (ValueError, OSError, KeyError, IndexError, TypeError, plistlib.InvalidFileException):
             out.append("后台配置读取异常")
     try:

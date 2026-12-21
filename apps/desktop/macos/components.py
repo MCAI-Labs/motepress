@@ -130,6 +130,16 @@ def swap(source, target, expected, original, guard, validate):
         return backup
 
 
+def check_version(path, program, version=None):
+    result = subprocess.run([str(path), "--version"], timeout=15,
+                            capture_output=True, check=True, text=True)
+    reported = result.stdout.strip()
+    expected = program + " " + version if version is not None else None
+    require(reported == expected if expected else re.fullmatch(
+        re.escape(program) + r" [0-9]+\.[0-9]+\.[0-9]+", reported),
+        "组件版本自检失败")
+
+
 def automatic(directory,target,expected,guard=idle,inspect=inspect_bundle):
     """Consume only the pre-approved local candidate. Repeating the check is safe."""
     require(re.fullmatch(r'[a-f0-9]{64}',expected) and target.name=="MotePress.app","需要固定安装位置和预先授权的摘要")
@@ -143,9 +153,7 @@ def automatic(directory,target,expected,guard=idle,inspect=inspect_bundle):
     require(publisher==team and int(version.split('.')[-1])>int(current.split('.')[-1]),"签名或版本不匹配")
     def verify(path):
         require(inspect(path)==(version,team),"更新后签名异常")
-        result=subprocess.run([str(path/"Contents/MacOS/motepress-desktop"),"--version"],
-                            timeout=15,capture_output=True,check=True,text=True)
-        require(result.stdout.strip()=="motepress-desktop "+version,"版本自检失败")
+        check_version(path/"Contents/MacOS/motepress-desktop", "motepress-desktop", version)
     saved=swap(source,target,expected,original,lambda:guard(target,"desktop"),verify)
     return f"已更新 {version}，原件 {saved} SHA256 {original}"
 
@@ -157,8 +165,12 @@ def main():
     parser.add_argument('target',type=Path)
     parser.add_argument('--apply',metavar='TRUSTED_SHA256')
     parser.add_argument('--rollback',action='store_true')
+    parser.add_argument('--preflight',action='store_true',
+                        help='Check whether the target is idle and safe to replace')
     args=parser.parse_args()
+    require(not args.preflight or args.apply is None, "预检与安装请分开运行")
     if args.component=="auto":
+        require(not args.preflight, "请选择要预检的组件")
         require(args.apply and not args.rollback,"自动更新需要 --apply，回滚请使用 desktop")
         print(automatic(args.bundle,args.target,args.apply))
         return
@@ -190,9 +202,21 @@ def main():
         require(signer==team, "签名身份变化")
         require(args.rollback or int(previous.split('.')[-1])<=int(version.split('.')[-1]),"降级需指定 --rollback")
     print(f"{args.component} {version} {team} SHA256 {expected}")
+    if args.preflight:
+        idle(target, args.component)
+        print("配置和空闲状态核对通过")
     if args.apply is not None:
         require(args.apply==expected,"请核对独立来源的组件摘要")
-        saved=swap(source,target,expected,original,lambda:idle(target,args.component),verify)
+
+        def verify_install(path):
+            verify(path)
+            if cli:
+                check_version(path, "motepress", None if args.rollback else version)
+            else:
+                check_version(path/"Contents/MacOS/motepress-desktop", "motepress-desktop", version)
+                check_version(path/"Contents/MacOS/motepress", "motepress", version)
+
+        saved=swap(source,target,expected,original,lambda:idle(target,args.component),verify_install)
         print("已安装，保留原组件",saved,"SHA256",original)
 
 
