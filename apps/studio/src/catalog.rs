@@ -32,8 +32,15 @@ mod tests {
         }
         let report = dir.join("check-1577837100");
         fs::create_dir(&report)?;
-        fs::write(report.join("report.json"),json!({"checked_at":1577837100,"id":"WX-001",
-            "page":{"identity":true,"ok":true},"passed":false,"delivery":{"delivered":12,"failed":1}}).to_string())?;
+        let mut evidence = json!({
+            "checked_at":1577837100,"id":"WX-001","page":{"identity":true,"ok":true},
+            "passed":false,"delivery":{"delivered":12,"failed":1}
+        });
+        let path = report.join("report.json");
+        fs::write(&path, evidence.to_string())?;
+        assert_eq!(load(root, root)?.rows[0].state, "待核实");
+        evidence["plan"] = plan;
+        fs::write(path, evidence.to_string())?;
         let c = load(root, root)?;
         assert_eq!(c.rows[0].state, "已核对公开页");
         assert!(c.rows[0].review && c.rows[0].delivery.contains("失败 1"));
