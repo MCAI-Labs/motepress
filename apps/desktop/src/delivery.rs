@@ -3,12 +3,7 @@ use super::*;
 use std::process::Command;
 
 fn helper(root: &Path, args: [&str; 6]) -> Result<(String, String)> {
-    let python = if cfg!(windows) {
-        "python"
-    } else {
-        "/usr/bin/python3"
-    };
-    let mut cmd = Command::new(python);
+    let mut cmd = Command::new(PYTHON);
     #[cfg(target_os = "macos")]
     cmd.env("PATH", "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin");
     let out = cmd

@@ -11,6 +11,16 @@ use std::{
     rc::Rc,
 };
 mod account;
+const CLI_NAME: &str = if cfg!(windows) {
+    "motepress.exe"
+} else {
+    "motepress"
+};
+const PYTHON: &str = if cfg!(windows) {
+    "python"
+} else {
+    "/usr/bin/python3"
+};
 mod alerts;
 mod assets;
 mod assist;
@@ -154,6 +164,12 @@ impl State {
                     .is_err(),
             );
         }
+        let search: BTreeMap<String, _> = ui
+            .get_stories()
+            .iter()
+            .filter(|s| s.local)
+            .map(|s| (s.id.to_string(), s.fulltext))
+            .collect();
         let mut stories = vec![];
         let old = ui.get_stories().row_data(ui.get_current() as usize);
         for mut row in data.rows {
@@ -250,7 +266,10 @@ impl State {
         }
         for row in &mut stories {
             if let Some(d) = self.docs.get(row.id.as_str()) {
-                row.fulltext = d.draft.markdown.to_lowercase().into();
+                row.fulltext = search
+                    .get(row.id.as_str())
+                    .cloned()
+                    .unwrap_or_else(|| d.draft.markdown.to_lowercase().into());
             }
             if let Ok(Some(generation)) = operations::generation(&self.drafts, &row.id) {
                 row.channels = format!("微信 · GitHub · Zola   /   本地版本 {generation}").into();
@@ -550,14 +569,13 @@ fn connect(ui: &Desktop, state: State) -> slint::Timer {
         std::thread::spawn(move || {
             let run = || -> Result<bool> {
                 fs::create_dir_all(&output)?;
-                let result = std::process::Command::new(
-                    std::env::current_exe()?.with_file_name("motepress"),
-                )
-                .arg("--workspace")
-                .arg(workspace)
-                .args(["verify", "recheck", &id, "--output"])
-                .arg(output)
-                .output()?;
+                let result =
+                    std::process::Command::new(std::env::current_exe()?.with_file_name(CLI_NAME))
+                        .arg("--workspace")
+                        .arg(workspace)
+                        .args(["verify", "recheck", &id, "--output"])
+                        .arg(output)
+                        .output()?;
                 ensure!(result.status.success(), "recheck not available");
                 Ok(result.stderr.is_empty())
             };

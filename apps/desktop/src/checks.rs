@@ -88,7 +88,7 @@ pub fn connect(ui: &Desktop, state: Rc<RefCell<State>>) {
         std::thread::spawn(move || {
             let run = || -> Result<String> {
                 ensure!(cfg!(target_os = "macos"), "需要 macOS");
-                let exe = std::env::current_exe()?.with_file_name("motepress");
+                let exe = std::env::current_exe()?.with_file_name(CLI_NAME);
                 if action < 2 {
                     return inspect(
                         &exe,
@@ -107,7 +107,7 @@ pub fn connect(ui: &Desktop, state: Rc<RefCell<State>>) {
                     inspect(&exe, &base, "doctor", &id)?;
                     inspect(&exe, &base, "calendar", &id)?;
                 }
-                let out = Command::new("/usr/bin/python3")
+                let out = Command::new(PYTHON)
                     .args([
                         "-I",
                         "-c",

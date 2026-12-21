@@ -300,10 +300,11 @@ impl State {
         draft.brand = ui.get_brand().into();
         if draft.markdown != ui.get_markdown().as_str() {
             draft.markdown = ui.get_markdown().into();
-            s.fulltext = draft.markdown.to_lowercase().into();
+
             ui.set_blocks(model(preview::render(&draft.markdown, &d.pictures)));
             ui.set_stats(stats(&draft.markdown).into());
         }
+        s.fulltext = draft.markdown.to_lowercase().into();
         if s.at.is_empty() {
             s.title = draft.title.as_str().into();
         }

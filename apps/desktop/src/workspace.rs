@@ -1,15 +1,32 @@
 use super::*;
 
+fn settings() -> Option<PathBuf> {
+    if cfg!(windows) {
+        return std::env::var_os("APPDATA").map(|p| PathBuf::from(p).join("MotePress/Desktop"));
+    }
+    let home = PathBuf::from(std::env::var_os("HOME")?);
+    if cfg!(target_os = "macos") {
+        return Some(home.join("Library/Application Support/MotePress/Desktop"));
+    }
+    Some(
+        std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .unwrap_or_else(|| home.join(".config"))
+            .join("motepress/Desktop"),
+    )
+}
+
 pub fn configure(ui: &Desktop, state: &State, profile: Option<&Path>, verify: bool) -> Result<()> {
     ui.set_locations(model(
         [&state.workspace, &state.library, &state.drafts]
             .map(|p| p.display().to_string().into())
             .to_vec(),
     ));
-    let Some(home) = std::env::var_os("HOME") else {
+    let Some(dir) = settings() else {
         return Ok(());
     };
-    let dir = PathBuf::from(home).join("Library/Application Support/MotePress/Desktop");
+
     let file = dir.join("recent.json");
     let mut paths: Vec<PathBuf> = if verify {
         vec![]
@@ -42,7 +59,7 @@ pub fn configure(ui: &Desktop, state: &State, profile: Option<&Path>, verify: bo
         let result = if verify {
             Err(anyhow::anyhow!("验证时不切换工作区"))
         } else {
-            open_profile(&paths, index)
+            open_profile(&paths, index, ui.get_profile_path().trim())
         };
         ui.set_status(match result {
             Ok(_) => "正在新窗口打开工作区".into(),
@@ -52,8 +69,13 @@ pub fn configure(ui: &Desktop, state: &State, profile: Option<&Path>, verify: bo
     Ok(())
 }
 
-fn open_profile(paths: &[PathBuf], index: i32) -> Result<()> {
-    let path = if index < 0 {
+fn open_profile(paths: &[PathBuf], index: i32, manual: &str) -> Result<()> {
+    let path = if index < 0 && !manual.is_empty() {
+        let path = PathBuf::from(manual);
+        ensure!(path.is_absolute(), "请填写工作区配置的绝对路径");
+        path
+    } else if index < 0 {
+        ensure!(cfg!(target_os = "macos"), "请填写 JSON 配置的绝对路径");
         let script = r#"POSIX path of (choose file with prompt "选择 MotePress 工作区 JSON" of type {"public.json"})"#;
         let out = std::process::Command::new("/usr/bin/osascript")
             .args(["-e", script])

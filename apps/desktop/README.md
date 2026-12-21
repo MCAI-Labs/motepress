@@ -1,4 +1,4 @@
-# MotePress Desktop · v0.8.82
+# MotePress Desktop · v0.8.85
 
 Rust + Slint 桌面正式版。使用系统窗口和软件渲染，日常编辑不启动 HTTP 服务或浏览器。Web Studio 仍可单独运行。
 
@@ -235,3 +235,5 @@ python3 -I -B apps/desktop/macos/components.py desktop "$candidate" "$installed"
 渠道页先应用本地版本，再填写目标 owner/repo。比较远端需要 Git 和已登录的 gh。逐项核对完整差异，确认仅新建 motepress/ 分支，远端可能自动触发对应仓库的 CI。不会更新 main、创建 PR 或合并。只读状态查询最多重试一次。写入结果不明时，先检查远端分支，禁止盲重试。渠道报告列出本地校验和历史查询。Zola 构建需要 PATH 中的 zola，使用独立最小主题，输出到 site-previews，供本地核对稿件。没有查询到部署记录时不会推断线上生效。
 
 在账号页载入已核验的配置后，需要重新核验并启用。不同账号使用独立回执目录，已绑定统计的库切换账号需另开工作区。服务与备份页可开关每日备份，默认关闭。桌面启动及运行期间每小时检查一次，本地日期内已有完整快照则跳过。备份包含私人数据，不自动清理。迁移从所选快照校验后生成独立 desktop.json，保留原件和历史记录，不复制钥匙串或注册服务。新库需重新绑定在线账号及外部头像。macOS 可在桌面退出后运行 python3 -I -B apps/desktop/macos/components.py auto "$staging_dir" "$installed" --apply "$trusted_digest"。只消费该目录中预先核准的 MotePress.app。复核摘要、签名与可执行版本，失败回滚，相同构建跳过。不含联网检查、后台下载或定时安装。
+
+桌面版在 macOS、Linux 和 Windows 均可填写 JSON 绝对路径打开工作区。最近列表分别使用 Application Support、XDG_CONFIG_HOME 与 APPDATA。Windows 使用 motepress.exe 和 Python 3。钥匙串、launchd、系统选图和签名维护限 macOS。其他平台可拖入图片。对可信候选包执行 bash apps/desktop/macos/verify-package.sh "/absolute/path/MotePress.app"。脚本在临时目录构造三篇合成稿，检查签名、版本、十次冷启动、百次切换、各主题和排期文件校验。不会修改已安装程序或在线内容。

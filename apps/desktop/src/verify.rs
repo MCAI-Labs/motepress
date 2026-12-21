@@ -172,6 +172,17 @@ fn step(ui: &Desktop, out: &Path, n: usize) -> Result<bool> {
             }
             if n == 4 {
                 capture(ui, out, "templates")?;
+                ui.set_size_choice(3);
+                ui.invoke_customize(2);
+                ensure!(
+                    ui.get_preset_json().contains("\"size\":18"),
+                    "style export failed"
+                );
+                ui.set_size_choice(2);
+                ui.invoke_customize(1);
+                ensure!(ui.get_size_choice() == 3, "style import failed");
+                ui.invoke_customize(0);
+                ensure!(ui.get_size_choice() == 2, "style reset failed");
                 ui.set_page(7);
                 return Ok(false);
             }

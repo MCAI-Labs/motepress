@@ -126,7 +126,7 @@ fn execute(
     choice: &str,
     receipts: PathBuf,
 ) -> Result<(String, Vec<String>)> {
-    let out = std::process::Command::new("/usr/bin/python3")
+    let out = std::process::Command::new(PYTHON)
         .args(["-I", "-B", "-c", HELPER, op])
         .arg(std::env::current_exe()?)
         .args(args)

@@ -295,6 +295,7 @@ export component Desktop inherits Window {
     in property<int> warnings;
     callback edit();
     callback create(string,bool);
+    in-out property<string> profile-path;
     callback open-profile(int);
     callback filter-rows();
     callback export-html(int);
@@ -939,7 +940,7 @@ export component Desktop inherits Window {
                         Label {text:path;wrap:word-wrap;}
                     }
                     if !root.isolated:HorizontalLayout {height:40px;spacing:10px;
-                        Action {caption:"打开其他工作区配置…";active:true;tap=>{root.open-profile(-1);}}
+                        HorizontalLayout {height:36px;spacing:6px;LineEdit {text <=> root.profile-path;placeholder-text:"工作区 JSON 绝对路径";} Action {caption:"打开工作区";active:true;tap=>{root.open-profile(-1);}}}
                         Action {caption:"临时测试窗口";tap=>{root.open-copy(false);}}
                         Action {caption:"只读快照";tap=>{root.open-copy(true);}}
                     }

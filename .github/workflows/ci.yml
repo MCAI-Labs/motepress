@@ -105,3 +105,24 @@ jobs:
           target/debug/motepress batch examples/wechat-batch.json
           grep -q '手机预览' .motepress/previews/WX-001-paper-letter-wechat.mobile.html
           grep -q '"complete": true' .motepress/reports/batch-*.json
+
+  windows-desktop:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build Windows native desktop and companion
+        run: cargo build --locked -p motepress-desktop -p motepress
+      - name: Test portable desktop paths and editing
+        shell: pwsh
+        run: |
+          ./target/debug/motepress-desktop.exe --version
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./target/debug/motepress.exe --version
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --locked -p motepress-desktop -- assist:: isolation:: preview:: designer::

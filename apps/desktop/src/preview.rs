@@ -6,8 +6,31 @@ use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 use std::collections::BTreeMap;
 
 pub type Pictures = BTreeMap<String, Image>;
+thread_local! {
+    static CACHE: std::cell::RefCell<std::collections::VecDeque<([u8;32],Image)>> = const {std::cell::RefCell::new(std::collections::VecDeque::new())};
+}
+
 pub fn decode(uri: &str) -> Result<Image> {
+    use sha2::{Digest, Sha256};
+    let hash: [u8; 32] = Sha256::digest(uri.as_bytes()).into();
+    CACHE.with(|cache| {
+        let mut images = cache.borrow_mut();
+        let img = if let Some(i) = images.iter().position(|(key, _)| key == &hash) {
+            images.remove(i).unwrap().1
+        } else {
+            thumbnail(uri)?
+        };
+        images.push_front((hash, img.clone()));
+        images.truncate(12);
+        Ok(img)
+    })
+}
+fn thumbnail(uri: &str) -> Result<Image> {
     let data = STANDARD.decode(uri.split_once(",").context("invalid picture")?.1)?;
+    let (w, h) = image::ImageReader::new(std::io::Cursor::new(&data))
+        .with_guessed_format()?
+        .into_dimensions()?;
+    anyhow::ensure!(u64::from(w) * u64::from(h) <= 32_000_000, "图片像素过多");
     let rgba = image::load_from_memory(&data)?
         .thumbnail(900, 700)
         .to_rgba8();
@@ -213,4 +236,27 @@ fn code_lines_and_wrapped_table_cells() {
     assert_eq!(rows[1].row, 2);
     assert!(md[rows[2].start as usize..].starts_with("  乙"));
     assert_eq!(rows[4].cells.row_data(1).unwrap(), "很长");
+}
+
+#[test]
+fn large_fence_anchors() {
+    let mut md = String::from("```rust\n");
+    for i in 0..10000 {
+        md.push_str(&format!("// 示例 {i}\n"));
+    }
+    md.push_str("```");
+    let rows = render(&md, &Pictures::new());
+    assert_eq!(rows.len(), 10000);
+    assert!(md[rows[9999].start as usize..].starts_with("// 示例 9999"));
+}
+
+#[test]
+fn bounded_thumbnail_cache() -> Result<()> {
+    let b = STANDARD.encode(include_bytes!("../../../examples/diamond.png"));
+    for i in 0..15 {
+        decode(&format!("data:image/png;x={i};base64,{b}"))?;
+    }
+    decode(&format!("data:image/png;x=14;base64,{b}"))?;
+    CACHE.with(|images| assert_eq!(images.borrow().len(), 12));
+    Ok(())
 }

@@ -6,7 +6,7 @@ use sha2::{Digest, Sha256};
 use std::process::{Command, Stdio};
 
 fn run(home: &Path, out: &Path, args: &[&str]) -> Result<String> {
-    let exe = std::env::current_exe()?.with_file_name("motepress");
+    let exe = std::env::current_exe()?.with_file_name(CLI_NAME);
     let result = Command::new(exe)
         .env_clear()
         .env("HOME", home)
@@ -356,9 +356,7 @@ fn settings(s: &State, ui: &Desktop, store: bool) -> Result<String> {
         }
     }
     ensure!(
-        std::env::current_exe()?
-            .with_file_name("motepress")
-            .is_file(),
+        std::env::current_exe()?.with_file_name(CLI_NAME).is_file(),
         "缺少配套 CLI"
     );
     if store {
