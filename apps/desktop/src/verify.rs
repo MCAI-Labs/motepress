@@ -328,11 +328,23 @@ fn step(ui: &Desktop, out: &Path, n: usize) -> Result<bool> {
                             ui.get_scroll_ratio()
                         );
                         capture(ui, out, &format!("restored-{i}"))?;
+                        // A single wheel event must move both panes without a second tick.
+                        let window = ui.window();
+                        let size = window.size().to_logical(window.scale_factor());
+                        window.dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+                            position: slint::LogicalPosition::new(420., size.height - 155.),
+                            delta_x: 0.,
+                            delta_y: -180.,
+                        });
                     }
-                    ui.set_scroll_ratio(0.);
                     return Ok(false);
                 }
                 7 => {
+                    if i > 0 {
+                        ensure!(ui.get_scroll_ratio() > 0.42, "source wheel event lost");
+                        capture(ui, out, &format!("wheel-{i}"))?;
+                    }
+                    ui.set_scroll_ratio(0.);
                     ensure!(ui.get_current() == i as i32, "wrong article");
                     return Ok(false);
                 }

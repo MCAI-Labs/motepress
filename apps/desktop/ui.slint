@@ -963,7 +963,8 @@ export component Desktop inherits Window {
 
                                 property<float> progress:max(0,min(1,-self.content-y / max(1px,self.content-height - self.visible-height)));
                                 property<float> extent:max(0,(self.content-height - self.visible-height)/1px);
-                                scrolled=>{root.scroll-ratio=self.progress;}
+                                // macOS wheel events can report scrolled before the viewport moves.
+                                changed content-y=>{if Math.abs(self.progress - root.scroll-ratio) * self.extent>0.5 {root.scroll-ratio=self.progress;}}
                                 changed sync-target => {self.content-y=-self.sync-target * self.extent * 1px;}
                                 property<float> sync-target:root.scroll-ratio;
                                 editor:=TextInput {
@@ -1095,7 +1096,7 @@ export component Desktop inherits Window {
                                 property<bool> linked:root.sync-scroll;
                                 changed linked=>{if self.linked {self.content-y=self.target;}}
                                 changed target=>{if root.sync-scroll {self.content-y=self.target;}}
-                                scrolled=>{if root.sync-scroll && self.content-height>self.visible-height {root.scroll-ratio=root.project(-self.content-y/1px,source.extent,self.extent,true,root.layout-tick)/max(1,source.extent);}}
+                                changed content-y=>{if root.sync-scroll && self.extent>0 && source.extent>0 && Math.abs(self.content-y - self.target)>0.5px {root.scroll-ratio=root.project(-self.content-y/1px,source.extent,self.extent,true,root.layout-tick)/max(1,source.extent);}}
                                 VerticalLayout {
                                     width:parent.visible-width;padding:14px;spacing:12px;alignment:start;
                                     if root.headline!="":Label {text:root.headline;wrap:word-wrap;font-size:21px;font-weight:800;color:device.ink;}
