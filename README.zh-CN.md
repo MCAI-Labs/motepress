@@ -12,7 +12,7 @@
 
 用 `motepress-desktop --profile desktop.json --sandbox` 打开临时测试窗口，或将 `--sandbox` 改成 `--read-only` 查看只读快照。两种模式均不启用账号操作、后台控制或最近工作区记录。
 
-**v0.8.90** 桌面端支持重启恢复标签和选区、固定与拖动标签、正则查找和选区替换、行操作、可折叠大纲、代码逐行定位与表格自动增高。 创作室支持选区排版、行号、Markdown 行着色与手机预览双向滚动。 新增历史原报与重算导出、自选日期环比、单篇转化和数据质量检查。离线导出示例 `motepress-desktop --drafts COPIES --export-report 2026-01-01 7 rebuilt`。 支持单篇趋势、按发表天数对比、栏目均值、报告覆盖率和变化提醒。 [桌面工作区](apps/desktop/README.md) · 微信官方统计、SQLite、历史快照保留、阅读与粉丝分析、日报与滚动周月报。macOS 首次运行 `motepress-desktop --collect-daily --workspace ROOT --drafts COPIES --stats-account ALIAS --stats-days 7`，ALIAS 仅为钥匙串账号别名。 首页显示官方统计日期和指标，支持账号权限检测、数据库诊断和同步时限量补采。 任务中心展示后台服务和验收状态。新版代理在登录及每半小时检查是否需要补采。验收通过并确认迁移后才会停用旧采集。
+**v0.8.91** 桌面端支持重启恢复标签和选区、固定与拖动标签、正则查找和选区替换、行操作、可折叠大纲、代码逐行定位与表格自动增高。 创作室支持选区排版、行号、Markdown 行着色与手机预览双向滚动。 新增历史原报与重算导出、自选日期环比、单篇转化和数据质量检查。离线导出示例 `motepress-desktop --drafts COPIES --export-report 2026-01-01 7 rebuilt`。 支持单篇趋势、按发表天数对比、栏目均值、报告覆盖率和变化提醒。 [桌面工作区](apps/desktop/README.md) · 微信官方统计、SQLite、历史快照保留、阅读与粉丝分析、日报与滚动周月报。macOS 首次运行 `motepress-desktop --collect-daily --workspace ROOT --drafts COPIES --stats-account ALIAS --stats-days 7`，ALIAS 仅为钥匙串账号别名。 首页显示官方统计日期和指标，支持账号权限检测、数据库诊断和同步时限量补采。 任务中心展示后台服务和验收状态。新版代理在登录及每半小时检查是否需要补采。验收通过并确认迁移后才会停用旧采集。
 
 **v0.8.22** [独立桌面工作区](apps/desktop/README.md) · 直接读取本地文章库，可调自动保存延时，支持工作区异常提醒与可选 macOS 系统通知。Web Studio 保留源码并进入维护模式。
 

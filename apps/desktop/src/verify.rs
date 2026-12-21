@@ -845,6 +845,71 @@ fn enhanced(ui: &Desktop, out: &Path, phase: &mut i32, n: usize) -> Result<bool>
             );
             capture(ui, out, "session-reflow")?;
             println!("session reload, pin protection, selection and search OK");
+            ui.set_tools(true);
+            ui.set_nav_width(245.0);
+            ui.set_dark(false);
+            ui.set_preview_tab(false);
+            ui.window().set_size(slint::LogicalSize::new(1180., 720.));
+        }
+        35 => {
+            ensure!(
+                (ui.get_viewport_width() - 1180.).abs() < 2.
+                    && (ui.get_viewport_height() - 720.).abs() < 2.,
+                "unexpected minimum window size {} × {}",
+                ui.get_viewport_width(),
+                ui.get_viewport_height()
+            );
+            ensure!(
+                ui.get_compact_editor() && ui.get_editor_visible(),
+                "compact source view"
+            );
+            capture(ui, out, "minimum-editor-light")?;
+            ui.set_dark(true);
+        }
+        36 => {
+            capture(ui, out, "minimum-editor-dark")?;
+            ui.set_preview_tab(true);
+            ensure!(!ui.get_editor_visible(), "compact preview tab");
+        }
+        37 => {
+            capture(ui, out, "minimum-preview-dark")?;
+            ui.set_preview_tab(false);
+            ensure!(ui.get_editor_visible(), "source tab did not return");
+            ui.set_page(0);
+            let ids: Vec<_> = ui.get_stories().iter().take(2).map(|r| r.id).collect();
+            ensure!(ids.len() == 2, "two publication fixtures required");
+            checks::begin(ui, &ids[0], "官方发表查询", "正在查询", "");
+            checks::end(
+                ui,
+                &ids[0],
+                "官方发表查询",
+                "本次官方接口未返回任何发表记录",
+                "",
+            );
+            checks::begin(ui, &ids[1], "官方发表查询", "正在查询", "");
+            checks::end(ui, &ids[1], "官方发表查询", "匹配到官方发表记录", "");
+            checks::begin(ui, &ids[0], "预约核对", "正在查询", "");
+            checks::end(ui, &ids[0], "预约核对", "本地排期待核实", "");
+            let replies: Vec<_> = ui.get_inspections().iter().collect();
+            ensure!(
+                replies.len() == 3
+                    && replies[0].id == ids[0]
+                    && replies[0].note.contains("未返回")
+                    && replies[1].id == ids[1]
+                    && replies[1].note.contains("匹配到")
+                    && replies[2].action == "预约核对"
+                    && !ui.get_review_busy(),
+                "inspection results must stay with their article and operation"
+            );
+        }
+        38 => {
+            capture(ui, out, "minimum-calendar-dark")?;
+            ui.set_page(2);
+            ui.set_dark(false);
+        }
+        39 => {
+            capture(ui, out, "minimum-checks-light")?;
+            println!("1180×720 light/dark editor, preview, calendar and task center OK");
             return Ok(true);
         }
         24 => {

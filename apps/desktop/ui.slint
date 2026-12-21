@@ -3,7 +3,8 @@ import { ComboBox, LineEdit, ScrollView, TextEdit, Palette, AboutSlint } from "s
 export struct Token {body:string,kind:int}
 export struct Assist {handled:bool,start:int,end:int,body:string,caret:int}
 export struct Snippet {start:int,end:int,body:string}
-export struct Story {favorite:bool, shelf:string, fulltext:string, group:string,labels:string, link-key:string, checked:string, counters:string, can-recheck:bool, draft-title:string, next:string,channels:string,section:string, id:string, title:string, cover:image, at:string, check:string, details:string, state:string, local:bool, review:bool }
+export struct Story {favorite:bool, shelf:string, fulltext:string, group:string,labels:string, link-key:string, checked:string, counters:string, can-recheck:bool, draft-title:string, next:string,channels:string,section:string, id:string, title:string, cover:image, at:string, check:string, details:string, evidence:string, scheduled-local:bool, state:string, local:bool, review:bool }
+export struct Inspection {id:string, action:string, note:string, account:string}
 export struct Figure { title:string, amount:string, delta:string }
 export struct StatsRow { title:string, detail:string, header:bool }
 export struct ReadingBar { stamp:string, amount:string, ratio:float, source:string }
@@ -36,21 +37,63 @@ component Card inherits Rectangle {
 }
 component Action inherits Rectangle {
     in property<string> caption;
+    in property<string> spoken-name: caption;
     in property<bool> active;
+    in property<bool> selectable;
     in property<bool> rail;
+    in property<bool> enabled: true;
     callback tap();
+    out property<bool> keyboard-focus: keyboard.has-focus;
     height: root.rail ? 35px : 42px;
     border-radius: 9px;
-    background: active ? #ff9047 : rail ? (area.has-hover ? #253d58 : transparent) : (area.has-hover ? Colors.line : Colors.surface);
+    border-width: keyboard.has-focus ? 2px : 0px;
+    border-color: root.rail || Colors.night ? #b8d7fa : #235a91;
+    background: !root.enabled ? (root.rail ? #102640 : Colors.paper) :
+        area.pressed || keyboard.pressed-key ? (root.rail ? #365372 : Colors.line) :
+        root.active ? #ff9047 : root.rail ? (area.has-hover ? #253d58 : transparent) :
+        (area.has-hover ? Colors.line : Colors.surface);
+    forward-focus: keyboard;
+    accessible-role: button;
+    accessible-label: root.spoken-name;
+    accessible-enabled: root.enabled;
+    accessible-checkable: root.selectable;
+    accessible-checked: root.active;
+    accessible-action-default => { if root.enabled { keyboard.focus(); root.tap(); } }
     Label {
         text: root.caption;
         x: root.rail ? 16px : 0px;
         width: parent.width - self.x;
         horizontal-alignment: root.rail ? left : center;
         font-weight: 600;
-        color: root.active ? #112238 : root.rail ? #c9d9ee : Colors.ink;
+        color: !root.enabled ? (root.rail ? #91a9c5 : Colors.quiet) :
+            root.active ? #112238 : root.rail ? #c9d9ee : Colors.ink;
+        accessible-role: none;
     }
-    area := TouchArea { mouse-cursor: pointer; clicked => { root.tap(); } }
+    area := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { keyboard.focus(); root.tap(); }
+    }
+    keyboard := FocusScope {
+        enabled: root.enabled;
+        width: 0px;
+        property<bool> pressed-key;
+        changed has-focus => { if !self.has-focus { self.pressed-key = false; } }
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                self.pressed-key = true;
+                return accept;
+            }
+            return reject;
+        }
+        key-released(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                if self.pressed-key && root.enabled { self.pressed-key = false; root.tap(); }
+                return accept;
+            }
+            return reject;
+        }
+    }
 }
 export struct Media {key:string, picture:image, usage:string}
 export struct Revision {key:string, label:string}
@@ -309,13 +352,20 @@ export component Desktop inherits Window {
     changed current => {root.agent-ticket="";}
     callback inspect(string,int);
     callback lookup-publication(string);
-    in-out property<string> probe-text;
-    in-out property<string> probe-id;
+    in property<[Inspection]> inspections;
+    in property<string> inspection-busy-label;
+    in-out property<bool> preview-tab;
+    out property<bool> compact-editor: !root.writing && root.width - 244px <
+        root.phone-width * 1px + 12px + (root.navigator ? root.nav-width + 8px : 0px) + 528px;
+    out property<bool> editor-visible: root.writing || !root.compact-editor || !root.preview-tab;
+    out property<length> viewport-width: root.width;
+    out property<length> viewport-height: root.height;
     in-out property<string> agent-ticket;
     in-out property<bool> review-busy;
     init => { Palette.color-scheme = ColorScheme.light; }
     Rectangle {background:Colors.paper;}
     VerticalLayout {
+      x:0px; y:0px; width:root.width; height:root.height;
       Rectangle {
         background:#0d1e35;height:60px;
         HorizontalLayout {
@@ -338,11 +388,11 @@ export component Desktop inherits Window {
                     property<int> dest:[-1,4,0,2,17,-1,5,1,9,8,-1,11,13,14][i];
                     height:dest==-1?29px:34px;
                     if dest==-1: Note {text:item;x:12px;color:#91a9c5;font-weight:700;}
-                    if dest!=-1: Action {rail:true;caption:"   "+item;active:root.page==parent.dest || (parent.dest==11 && root.page==12)||(parent.dest==1 && root.page==10);tap=>{root.page=parent.dest;if(root.page==17){root.official(root.official-days);}}}
+                    if dest!=-1: Action {rail:true;selectable:true;caption:item;active:root.page==parent.dest || (parent.dest==11 && root.page==12)||(parent.dest==1 && root.page==10);tap=>{root.page=parent.dest;if(root.page==17){root.official(root.official-days);}}}
                 }
                 Rectangle {}
-                Action {caption:"服务与备份";rail:true;active:root.page==16;tap=>{root.page=16;}}
-                Action {caption:"系统设置";rail:true;active:root.page==7;tap=>{root.page=7;}}
+                Action {caption:"服务与备份";rail:true;selectable:true;active:root.page==16;tap=>{root.page=16;}}
+                Action {caption:"系统设置";rail:true;selectable:true;active:root.page==7;tap=>{root.page=7;}}
                 Action {caption:"关于   /   v" + root.build-version;rail:true;active:root.page==3;tap=>{root.page=3;}}
             }
         }
@@ -350,7 +400,7 @@ export component Desktop inherits Window {
             padding:22px;spacing:12px;
             HorizontalLayout {
                 height:46px;spacing:14px;
-                Label {text:root.page==18?"公众号账号与诊断":root.page==16?"服务与备份":root.page==17?"运营分析":root.page==15?"历史快照":root.page==4?root.greeting:root.page==13?"GitHub   /   教程":root.page==14?"Zola   /   技术网站":root.page==12?"排期与验收交接":root.page==9?"素材库与封面":root.page==10?"版本历史":root.page==11?"微信公众号":root.page==8?"模板中心":root.page==5?"文章库":root.page==6?"本地新稿":root.page==7?"系统设置":root.page==0?"发布日历":root.page==2?"后台任务中心":root.page==3?"关于 MotePress":root.headline;font-size:25px;font-weight:800;}
+                Label {min-width:0px;horizontal-stretch:1;text:root.page==18?"公众号账号与诊断":root.page==16?"服务与备份":root.page==17?"运营分析":root.page==15?"历史快照":root.page==4?root.greeting:root.page==13?"GitHub   /   教程":root.page==14?"Zola   /   技术网站":root.page==12?"排期与验收交接":root.page==9?"素材库与封面":root.page==10?"版本历史":root.page==11?"微信公众号":root.page==8?"模板中心":root.page==5?"文章库":root.page==6?"本地新稿":root.page==7?"系统设置":root.page==0?"发布日历":root.page==2?"后台任务中心":root.page==3?"关于 MotePress":root.headline;font-size:25px;font-weight:800;}
                 if root.page==7 || root.page==11 || root.page==16 || root.page==17: Action {caption:"账号与诊断";width:116px;tap=>{root.page=18;}}
                 if root.page==4: Action {caption:root.report-error?"日报异常":"运营分析  ›";width:116px;tap=>{root.page=17;root.official(root.official-days);}}
                 if root.page==1: Action {caption:"写作工具";width:94px;active:root.tools;tap=>{root.tools=!root.tools;}}
@@ -434,7 +484,7 @@ export component Desktop inherits Window {
                     TextEdit {read-only:true;text:root.report;wrap:word-wrap;}
                     if root.confirm-op==0: Action {caption:"确认导出本地交接包";active:true;tap=>{root.can-submit=false;root.operate(4);}}
                     HorizontalLayout {height:38px;spacing:8px;
-                        for text[i] in ["环境预检","核对预约","任务状态","注册验收","移除验收"]: Action {caption:text;tap=>{root.inspect("",i);}}
+                        for text[i] in ["环境预检","核对预约","任务状态","注册验收","移除验收"]: Action {caption:text;enabled:!root.isolated && !root.review-busy;tap=>{root.inspect("",i);}}
                     }
                     Note {text:"导出后由本人扫码预约。注册验收仅创建本机检查任务，移除验收不取消微信预约。";height:26px;}
                 }}
@@ -492,54 +542,75 @@ export component Desktop inherits Window {
                 spacing: 20px;
                 VerticalLayout {
                     spacing: 13px;
-                    if root.page==2: Card {height:184px;
-                        VerticalLayout {padding:12px;spacing:5px;
-                            HorizontalLayout {height:36px;spacing:10px;
-                                Label {text:"后台服务    /    本机时间";font-weight:700;}
-                                Action {width:120px;caption:"刷新任务";tap=>{root.maintain(10);}}
-                                Action {width:144px;caption:"服务与迁移";tap=>{root.page=16;root.maintain(0);}}
+                    if root.page==2: Card {
+                        height:145px;
+                        VerticalLayout {
+                            padding:12px; spacing:6px;
+                            HorizontalLayout {
+                                height:38px; spacing:8px;
+                                Label {text:"后台服务";font-weight:700;}
+                                Action {width:104px;caption:"刷新任务";enabled:!root.maintenance-busy;tap=>{root.maintain(10);}}
+                                Action {width:112px;caption:"服务与迁移";tap=>{root.page=16;root.maintain(0);}}
                             }
-                            TextEdit {text:root.task-status;read-only:true;wrap:word-wrap;}
+                            TextEdit {text:root.task-status;read-only:true;wrap:word-wrap;accessible-label:"后台服务状态";}
                         }
                     }
-                    Label { text: root.page == 0 ? "文章排期    /    \{root.stories.length}" : "验收记录    /    \{root.stories.length}"; font-size: 18px; font-weight: 700; height: 30px; }
+                    HorizontalLayout {
+                        height:30px;
+                        Label {text:(root.page==0 ? "文章排期" : "验收记录") + "  ·  " + root.stories.length;font-size:18px;font-weight:700;}
+                        if root.review-busy: Note {text:root.inspection-busy-label;horizontal-alignment:right;}
+                    }
                     ScrollView {
                         horizontal-scrollbar-policy: always-off;
                         VerticalLayout {
-                            width: parent.visible-width; spacing: root.page==2?8px:14px; alignment: start;
+                            width: parent.visible-width; spacing:10px; alignment:start;
+                            if root.stories.length == 0: Note {text:"暂无文章记录";height:44px;}
                             for s[i] in root.stories: Card {
-                                height: root.page==2?132px:root.page==0 && s.at!=""?190px:150px;
-                                border-color: hit.has-hover ? #ff9047 : Colors.line;
-                                HorizontalLayout {
-                                    padding:root.page==2?8px:17px; padding-bottom:root.page==2?8px:root.page==0 && s.at!=""?60px:17px; padding-right:root.page==2 && s.can-recheck?154px:17px; spacing: 17px;
-                                    Rectangle {
-                                        width: root.page==2?22%:36%; border-radius: 9px; clip: true; background: Colors.paper;
-                                        Image { width:100%; height:100%; source: s.cover; image-fit: contain; }
+                                height: entry.preferred-height;
+                                entry := VerticalLayout {
+                                    width:parent.width; padding:12px; spacing:7px;
+                                    HorizontalLayout {
+                                        spacing:10px;
+                                        Note {text:s.id;color:Colors.accent;}
+                                        Note {text:s.scheduled-local ? "本地排期" : s.state;horizontal-alignment:right;}
+                                    }
+                                    Label {
+                                        text:s.title;
+                                        font-size:17px; font-weight:700;
+                                        wrap:word-wrap;
+                                        height:self.preferred-height;
+                                    }
+                                    Note {
+                                        text:root.page==0 ? (s.at=="" ? s.check : s.at+"  ·  "+s.check) :
+                                            (s.next!="" ? s.check+"  ·  下次 "+s.next : s.check);
+                                        color:Colors.ink;
+                                        wrap:word-wrap; height:self.preferred-height;
+                                    }
+                                    if root.page==2 && s.details!="": Note {text:s.details;wrap:word-wrap;height:self.preferred-height;}
+                                    if root.page==2 && s.evidence!="": Note {text:s.evidence;wrap:word-wrap;height:self.preferred-height;}
+                                    if root.page==2 && s.state=="已核对公开页": Note {text:s.counters;wrap:word-wrap;height:self.preferred-height;}
+                                    if ((root.page==0 && s.at!="") || (root.page==2 && s.can-recheck) || s.local): HorizontalLayout {
+                                        spacing:6px; alignment:start;
+                                        if s.local: Action {width:88px;height:34px;caption:"打开稿件";spoken-name:self.caption+" "+s.id;tap=>{root.choose(i);}}
+                                        if root.page==0 && s.at!="": Action {width:88px;height:34px;caption:"环境预检";spoken-name:self.caption+" "+s.id;enabled:!root.isolated && !root.review-busy;tap=>{root.inspect(s.id,0);}}
+                                        if root.page==0 && s.at!="": Action {width:88px;height:34px;caption:"核对预约";spoken-name:self.caption+" "+s.id;enabled:!root.isolated && !root.review-busy;tap=>{root.inspect(s.id,1);}}
+                                        if root.page==0 && s.at!="" && s.at<=root.now: Action {width:88px;height:34px;caption:"核对发表";spoken-name:self.caption+" "+s.id;enabled:!root.isolated && !root.review-busy && root.bound-alias!="";tap=>{root.lookup-publication(s.id);}}
+                                        if root.page==2 && s.can-recheck: Action {width:88px;height:34px;caption:"只读复验";spoken-name:self.caption+" "+s.id;enabled:!root.isolated && !root.review-busy;tap=>{root.recheck(s.id);}}
+                                    }
+                                    if root.page==0 && s.at!="" && !root.isolated && root.bound-alias=="" && s.at<=root.now: Note {
+                                        text:"绑定官方统计账号后可查询发表记录";wrap:word-wrap;height:self.preferred-height;
                                     }
                                     VerticalLayout {
-                                        spacing: 4px;
-                                        HorizontalLayout {
-                                            height: 24px;
-                                            Note { text:s.id; font-weight: 700; color: Colors.accent; }
-                                            Note { text: s.review ? "需核查" : s.state; horizontal-alignment: right; }
+                                        spacing:0px;
+                                        for r in root.inspections: Note {
+                                            visible:r.id==s.id && (r.account=="" || r.account==root.bound-alias) &&
+                                                (root.page==2 ? r.action=="只读复验" : r.action!="只读复验");
+                                            text:self.visible ? r.action+"  ·  "+r.note : "";
+                                            wrap:word-wrap;
+                                            height:self.visible ? self.preferred-height : 0px;
                                         }
-                                        Label { text:s.title; font-size: 17px; font-weight: 700; wrap: word-wrap; }
-                                        Note { text: root.page == 0 ? s.at + "   ·   " + s.check : s.check + "   ·   " + s.details; wrap:word-wrap;height:root.page==2?42px:26px; }
-                                        if root.page==2 && s.state=="已核对公开页": Note {text:s.counters;wrap:word-wrap;}
-
                                     }
                                 }
-                                hit := TouchArea { mouse-cursor: s.local ? pointer : default; clicked => { if s.local { root.choose(i); } } }
-                                if root.page==0 && s.at!="": HorizontalLayout {
-                                    x:16px;y:138px;width:parent.width - 32px;height:36px;spacing:10px;
-                                    Action {width:104px;caption:"环境预检";tap=>{root.inspect(s.id,0);}}
-                                    Action {width:104px;caption:"核对预约";tap=>{root.inspect(s.id,1);}}
-                                    if !root.isolated && root.bound-alias!="" && s.at <= root.now: Action {
-                                        width:104px;caption:"核对发表";tap=>{root.lookup-publication(s.id);}
-                                    }
-                                    Note {text:root.probe-id==s.id?root.probe-text:"预约或通知详情可按需核验";wrap:word-wrap;}
-                                }
-                                if root.page==2 && s.can-recheck: Action {x:parent.width - 145px;y:35px;width:128px;active:true;caption:root.review-busy?"复验中…":"只读复验";tap=>{root.recheck(s.id);}}
                             }
                         }
                     }
@@ -551,24 +622,28 @@ export component Desktop inherits Window {
                         HorizontalLayout {
                             height: 42px;
                             Label { text:root.month; font-size: 19px; font-weight: 700; }
-                            Action { width: 40px; caption: "‹"; tap => { root.shift(-1); } }
-                            Action { width: 40px; caption: "›"; tap => { root.shift(1); } }
+                            Action { width: 40px; caption: "‹"; spoken-name:"上个月"; tap => { root.shift(-1); } }
+                            Action { width: 40px; caption: "›"; spoken-name:"下个月"; tap => { root.shift(1); } }
                         }
                         HorizontalLayout {
                             height: 22px;
                             for weekday in ["一","二","三","四","五","六","日"]: Note { text:weekday; horizontal-alignment: center; }
                         }
                         Rectangle {
-                            height: 240px;
-                            for d[i] in root.days: Rectangle {
-                                x: mod(i,7) * self.width; y: floor(i / 7) * 40px;
-                                width: parent.width / 7; height: 39px;
-                                border-radius: 10px;
-                                background: d.iso == root.selected ? #ff9047 : over.has-hover ? Colors.paper : transparent;
-                                border-width: d.today ? 1px : 0px; border-color: #ff9047;
-                                Label { text: d.label; horizontal-alignment: center; color: d.iso == root.selected ? #122743 : Colors.ink; font-weight: d.booked ? 800 : 400; }
-                                if d.booked: Rectangle { width:5px; height:5px; y:30px; border-radius:3px; background:d.iso == root.selected ? #122743 : #f5782d; }
-                                over := TouchArea { enabled:d.label != ""; mouse-cursor:pointer; clicked => { root.pick(d.iso); } }
+                            height:240px;
+                            for d[i] in root.days: Action {
+                                x:mod(i,7)*self.width;
+                                y:floor(i/7)*40px;
+                                width:parent.width/7; height:39px;
+                                visible:d.label!="";
+                                caption:d.label;
+                                spoken-name:d.iso + (d.today ? " 今天" : "") + (d.booked ? " 有本地排期" : "");
+                                active:d.iso==root.selected; selectable:true;
+                                tap=>{root.pick(d.iso);}
+                                if d.booked: Rectangle {
+                                    x:parent.width/2 - 2.5px; y:31px; width:5px; height:5px; border-radius:3px;
+                                    background:d.iso==root.selected ? #122743 : Colors.accent;
+                                }
                             }
                         }
                         Rectangle { height:1px; background:Colors.line; }
@@ -970,20 +1045,38 @@ export component Desktop inherits Window {
                         HorizontalLayout {
                             height:30px;spacing:5px;alignment:start;
                             for id[k] in root.tabs:Rectangle {
+                                accessible-role: tab;
+                                accessible-label: id;
+                                accessible-item-selectable:true;
+                                accessible-item-selected:id==root.stories[root.current].id;
+                                border-width:tab-keys.has-focus?2px:0px;
+                                border-color:Colors.accent;
+                                accessible-action-default => {root.tab-action(id,false);}
+                                forward-focus: tab-keys;
+                                tab-keys := FocusScope {
+                                    width:0px;
+                                    key-pressed(event) => {
+                                        if event.text==Key.Return || event.text==Key.Space {root.tab-action(id,false);return accept;}
+                                        if event.text==Key.LeftArrow && event.modifiers.alt {root.arrange(id,-1);return accept;}
+                                        if event.text==Key.RightArrow && event.modifiers.alt {root.arrange(id,1);return accept;}
+                                        return reject;
+                                    }
+                                }
                                 width:145px;border-radius:7px;
                                 background:id==root.stories[root.current].id?Colors.surface:Colors.line;
                                 if id==root.stories[root.current].id:Rectangle {x:8px;y:27px;width:129px;height:3px;background:Colors.accent;}
-                                Action {x:0px;width:28px;height:28px;caption:k<root.pinned?"★":"☆";tap=>{root.arrange(id,0);}}
+                                Action {x:0px;width:28px;height:28px;caption:k<root.pinned?"★":"☆";spoken-name:(k<root.pinned?"取消固定 ":"固定 ")+id;tap=>{root.arrange(id,0);}}
                                 Label {x:29px;width:86px;text:(root.dirty && id==root.stories[root.current].id?"● ":"")+id;font-size:14px;font-weight:600;}
                                 TouchArea {x:28px;width:86px;mouse-cursor:pointer;
                                     pointer-event(e)=>{
                                         if e.kind==PointerEventKind.up && e.button==PointerEventButton.left {
+                                            tab-keys.focus();
                                             let d=round((self.mouse-x - self.pressed-x)/150px);
                                             if d!=0 {root.arrange(id,d);}else{root.tab-action(id,false);}
                                         }
                                     }
                                 }
-                                if k>=root.pinned:Action {x:114px;height:28px;width:28px;caption:"×";tap=>{root.tab-action(id,true);}}
+                                if k>=root.pinned:Action {x:114px;height:28px;width:28px;caption:"×";spoken-name:"关闭 "+id+" 标签";tap=>{root.tab-action(id,true);}}
                             }
                         }
                     }
@@ -1001,27 +1094,38 @@ export component Desktop inherits Window {
                     Action {caption:"微信模拟";tap=>{root.export-html(2);}}
                     Action {caption:"导出 HTML";tap=>{root.export-html(0);}}
                 }
-                if root.tools:HorizontalLayout {height:42px;spacing:6px;
- Action {width:62px;caption:"大纲";active:root.navigator;tap=>{root.navigator=!root.navigator;}}
- LineEdit {property<bool> request:root.focus-search;init=>{if self.request {self.focus();root.focus-search=false;}} changed request=>{if self.request {self.focus();root.focus-search=false;}}text <=> root.needle;placeholder-text:"查找";}
- LineEdit {text <=> root.replacement;placeholder-text:"替换为";}
- for op in ["上一处","下一处","替换","全部替换"]:Action {width:op=="全部替换"?82px:64px;caption:op;tap=>{editor.revise-text(op);}}
- ComboBox {width:90px;model:["rust","toml","json","bash","python","text"];current-value <=> root.lang;}
- Action {width:70px;caption:"代码块";tap=>{editor.assist("fence:"+root.lang);}}
- Action {width:60px;caption:"表格";tap=>{editor.assist("table");}}
- }
- if root.tools:HorizontalLayout {height:30px;spacing:5px;
-    Action {height:30px;width:84px;caption:"区分大小写";active:root.case-mode;tap=>{root.case-mode=!root.case-mode;root.match-info="";}}
-    Action {height:30px;width:58px;caption:"正则";active:root.regex-mode;tap=>{root.regex-mode=!root.regex-mode;root.match-info="";}}
-    Action {height:30px;width:82px;caption:"限定选区";active:root.scoped;tap=>{
-        root.scope-start=min(editor.anchor-position-byte-offset,editor.cursor-position-byte-offset);
-        root.scope-end=max(editor.anchor-position-byte-offset,editor.cursor-position-byte-offset);
-        root.scoped=!root.scoped && root.scope-end>root.scope-start;
-        root.match-info=root.scoped?"已锁定选区，编辑后解除":"请先选中范围";
-    }}
-    Note {text:root.match-info;}
-    for op in ["上移","下移","复制行","整理"]:Action {height:30px;width:65px;caption:op;tap=>{editor.revise-text(op);}}
- }
+                if root.tools: HorizontalLayout {
+                    height:36px;spacing:6px;
+                    Action {width:64px;height:36px;caption:"大纲";active:root.navigator;selectable:true;tap=>{root.navigator=!root.navigator;}}
+                    LineEdit {
+                        min-width:70px;
+                        property<bool> request:root.focus-search;
+                        init=>{if self.request {self.focus();root.focus-search=false;}}
+                        changed request=>{if self.request {self.focus();root.focus-search=false;}}
+                        text <=> root.needle;placeholder-text:"查找";accessible-label:"查找文字";
+                    }
+                    LineEdit {min-width:70px;text<=>root.replacement;placeholder-text:"替换为";accessible-label:"替换为";}
+                    for op in ["上一处","下一处","替换","全部替换"]:Action {
+                        height:36px;width:op=="全部替换"?82px:60px;caption:op;tap=>{editor.revise-text(op);}
+                    }
+                }
+                if root.tools: HorizontalLayout {
+                    height:32px;spacing:5px;
+                    Action {height:32px;width:84px;caption:"区分大小写";active:root.case-mode;selectable:true;tap=>{root.case-mode=!root.case-mode;root.match-info="";}}
+                    Action {height:32px;width:52px;caption:"正则";active:root.regex-mode;selectable:true;tap=>{root.regex-mode=!root.regex-mode;root.match-info="";}}
+                    Action {height:32px;width:76px;caption:"限定选区";active:root.scoped;selectable:true;tap=>{
+                        root.scope-start=min(editor.anchor-position-byte-offset,editor.cursor-position-byte-offset);
+                        root.scope-end=max(editor.anchor-position-byte-offset,editor.cursor-position-byte-offset);
+                        root.scoped=!root.scoped && root.scope-end>root.scope-start;
+                        root.match-info=root.scoped?"已锁定选区，编辑后解除":"请先选中范围";
+                    }}
+                    ComboBox {width:84px;model:["rust","toml","json","bash","python","text"];current-value<=>root.lang;}
+                    Action {height:32px;width:62px;caption:"代码块";tap=>{editor.assist("fence:"+root.lang);}}
+                    Action {height:32px;width:50px;caption:"表格";tap=>{editor.assist("table");}}
+                    Rectangle {horizontal-stretch:1;}
+                    for op in ["上移","下移","复制行","整理"]:Action {height:32px;width:54px;caption:op;tap=>{editor.revise-text(op);}}
+                }
+                if root.tools && root.match-info!="": Note {text:root.match-info;height:18px;}
  if root.fields && !root.writing: Card {
                     height:148px;
                     VerticalLayout {
@@ -1044,9 +1148,19 @@ export component Desktop inherits Window {
                         }
                     }
                 }
-                HorizontalLayout {
-                    spacing:8px;
+                if root.compact-editor: HorizontalLayout {
+                    height:32px;spacing:6px;alignment:start;
+                    Action {width:84px;height:32px;caption:"正文";active:!root.preview-tab;selectable:true;tap=>{root.preview-tab=false;editor.focus();}}
+                    Action {width:84px;height:32px;caption:"实时预览";active:root.preview-tab;selectable:true;tap=>{root.preview-tab=true;}}
+                    Note {text:"窗口空间有限，可切换正文和预览";}
+                }
+                editing-body := Rectangle {
+                    vertical-stretch:1;
+                    property<length> outline-space:root.navigator && !root.writing ? root.nav-width + 8px : 0px;
+                    property<length> preview-space:!root.writing && !root.compact-editor ? root.phone-width * 1px + 20px : 0px;
                     if root.navigator && !root.writing:Card {
+                        visible:root.editor-visible;
+                        height:parent.height;
                         width:root.nav-width;
                         VerticalLayout {padding:8px;spacing:6px;
                             Action {height:30px;caption:"文章大纲  ‹";tap=>{root.navigator=false;}}
@@ -1066,7 +1180,11 @@ export component Desktop inherits Window {
                         TouchArea {x:parent.width - 6px;width:6px;mouse-cursor:col-resize;
                             moved=>{if self.pressed{root.nav-width=clamp(root.nav-width + self.mouse-x - self.pressed-x,118px,245px);}}}
                     }
-                    Card {
+                    editor-card := Card {
+                        visible:root.editor-visible;
+                        x:editing-body.outline-space;
+                        width:editing-body.width - editing-body.outline-space - editing-body.preview-space;
+                        height:editing-body.height;
                         VerticalLayout {
                             padding:12px;spacing:8px;
                             HorizontalLayout {
@@ -1204,7 +1322,7 @@ export component Desktop inherits Window {
                                             if event.text=="1" {self.pending-style="H1";return accept;}
                                             if event.text=="2" {self.pending-style="H2";return accept;}
                                             if event.text=="3" {self.pending-style="H3";return accept;}
-                                            if event.text=="f" {root.tools=true;root.focus-search=true;return accept;}
+                                            if event.text=="f" {root.preview-tab=false;root.tools=true;root.focus-search=true;return accept;}
                                             if event.text=="." {root.writing=!root.writing;return accept;}
                                         }
                                         if root.smart && !root.synthetic && !event.modifiers.control && !event.modifiers.alt && self.preedit-text=="" && (event.text==Key.Return || event.text=="(" || event.text=="[" || event.text=="{" || event.text=="（" || event.text=="【" || event.text=="「" || event.text=="《" || event.text=="“" || event.text=="‘" || event.text=="》" || event.text=="”" || event.text=="’" || event.text==")" || event.text=="]" || event.text=="}" || event.text=="）" || event.text=="】" || event.text=="」") {
@@ -1252,6 +1370,9 @@ export component Desktop inherits Window {
                         }
                     }
                     if !root.writing: device:=Card {
+                        visible:!root.compact-editor || root.preview-tab;
+                        x:root.compact-editor ? (editing-body.width - self.width)/2 : editing-body.width - self.width;
+                        height:editing-body.height;
                         width:root.phone-width * 1px + 12px;
                         property<color> accent:root.phone-dark ? #ffb996 : root.theme!=2 && root.tint!=0?(root.tint==1?#074f91:#156553): [#b7470d,#a04b32,#65e7ae,#09786f,#843708][root.theme];
                         property<color> ink:root.phone-dark || root.theme==2 ? #f0f3fa : [#102b4c,#513a2b,#e7f1ff,#163b3b,#17191f][root.theme];

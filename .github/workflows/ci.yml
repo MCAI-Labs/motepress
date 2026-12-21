@@ -65,6 +65,9 @@ jobs:
           test -s "$RUNNER_TEMP/desktop-ui/refreshed.png"
           test -s "$RUNNER_TEMP/desktop-ui/article-0.png"
           test -s "$RUNNER_TEMP/desktop-ui/overview-dark.png"
+          for view in editor-light editor-dark preview-dark calendar-dark checks-light; do
+            test -s "$RUNNER_TEMP/desktop-ui/minimum-$view.png"
+          done
           for panel in media history wechat handoff channels rollback; do
             test -s "$RUNNER_TEMP/desktop-ui/$panel-0.png"
           done

@@ -187,7 +187,7 @@ impl State {
             let section = doc
                 .map(|d| d.draft.section.clone())
                 .unwrap_or_else(|| desk::section(&row.id).into());
-            let key = if row.state == "已核对公开页" && can_recheck {
+            let key = if row.state == "已核对公开页" {
                 catalog::published_key(&base, &self.drafts, &row).unwrap_or_default()
             } else {
                 String::new()
@@ -205,16 +205,22 @@ impl State {
                 "共享任务"
             };
             let counters = self.feed.label(&title, &row.at);
-            let details = format!(
-                "{origin} · {}   ·   自动 {} 次   ·   {}",
-                if row.next.is_empty() {
-                    &row.checked
-                } else {
-                    &row.next
-                },
-                row.attempts,
-                row.delivery
-            );
+            let scheduled_local = row.state == "已排期";
+            let details = if row.at.is_empty() {
+                String::new()
+            } else if row.checked.is_empty() {
+                format!("{origin} · 已尝试 {} 次", row.attempts)
+            } else {
+                format!(
+                    "{origin} · 最近核验 {} · 已尝试 {} 次",
+                    row.checked, row.attempts
+                )
+            };
+            let evidence = if row.checked.is_empty() && row.delivery == "暂无送达数据" {
+                Default::default()
+            } else {
+                row.delivery.into()
+            };
             stories.push(Story {
                 favorite: false,
                 shelf: Default::default(),
@@ -248,6 +254,8 @@ impl State {
                 local: row.local || doc.is_some(),
                 review: row.review,
                 details: details.into(),
+                scheduled_local,
+                evidence,
             });
         }
         for (id, d) in &self.docs {
@@ -283,7 +291,7 @@ impl State {
                 .iter()
                 .enumerate()
                 .rev()
-                .filter(|(_, s)| s.state == "已核对公开页" && s.can_recheck)
+                .filter(|(_, s)| s.state == "已核对公开页")
                 .map(|(i, _)| i as i32)
                 .collect(),
         ));
@@ -568,8 +576,7 @@ fn connect(ui: &Desktop, state: State) -> slint::Timer {
             ui.set_status("复验目录异常".into());
             return;
         };
-        ui.set_review_busy(true);
-        ui.set_status(format!("{id} · 正在只读复验，请保持微信后台首页打开").into());
+        checks::begin(&ui, &id, "只读复验", "正在读取微信与公开页…", "");
         let weak = ui.as_weak();
         let id = id.to_string();
         std::thread::spawn(move || {
@@ -591,8 +598,7 @@ fn connect(ui: &Desktop, state: State) -> slint::Timer {
                 Err(_) => "无法复验，请核对任务是否已结束并启用首页核验",
             };
             let _ = weak.upgrade_in_event_loop(move |ui| {
-                ui.set_status(format!("{id} · {message}").into());
-                ui.set_review_busy(false);
+                checks::end(&ui, &id, "只读复验", message, "");
                 ui.invoke_refresh();
             });
         });

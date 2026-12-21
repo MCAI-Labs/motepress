@@ -260,16 +260,28 @@ fn publication_report(
     task: &Task,
     account: &str,
     now: i64,
-    lookup: impl FnOnce(&str, &str, i64) -> Result<Option<String>>,
+    lookup: impl FnOnce(&str, &str, i64) -> Result<publication::Evidence>,
 ) -> Result<Value> {
     check_id(account)?;
     let at = stamp(&task.at)?;
     ensure!(now >= at, "尚未到计划发表时间");
-    let (status, url) = lookup_publication(account, task, at, lookup);
+    use publication::Evidence;
+    let (status, outcome, url) = match lookup(account, &task.title, at) {
+        Ok(Evidence::Matched(url)) => ("匹配到官方发表记录", "matched", Some(url)),
+        Ok(Evidence::EmptyList) => ("本次官方接口未返回任何发表记录", "empty_list", None),
+        Ok(Evidence::NoMatch) => ("官方列表中未找到这篇文章", "no_match", None),
+        Ok(Evidence::Ambiguous) => ("匹配到多条记录，请核对文章", "ambiguous", None),
+        Err(_) => (
+            "官方发表接口查询失败，请检查权限或稍后重试",
+            "unavailable",
+            None,
+        ),
+    };
     Ok(json!({
         "id": task.id,
         "source": "wechat-freepublish",
         "status": status,
+        "outcome": outcome,
         "checked_at": now,
         "record_matched": url.is_some(),
         "url": url,
@@ -501,7 +513,7 @@ fn attempt(dir: &Path, j: &mut Job, now: i64, manual: Option<&str>, automatic: b
 pub fn run(w: &Path, cmd: Command) -> Result<()> {
     if let Command::Publication { id, account } = &cmd {
         let now = OffsetDateTime::now_utc().unix_timestamp();
-        let report = publication_report(&plan(w, id)?, account, now, publication::lookup)?;
+        let report = publication_report(&plan(w, id)?, account, now, publication::evidence)?;
         println!("{}", serde_json::to_string_pretty(&report)?);
         ensure!(report["record_matched"] == true, "{}", report["status"]);
         return Ok(());
@@ -821,7 +833,9 @@ mod tests {
         let lookup = |_: &str, title: &str, time| {
             assert_eq!(title, task.title);
             assert_eq!(time, at);
-            Ok(Some("https://mp.weixin.qq.com/s/example".into()))
+            Ok(publication::Evidence::Matched(
+                "https://mp.weixin.qq.com/s/example".into(),
+            ))
         };
         assert!(
             publication_report(&task, "test", at - 1, |_, _, _| panic!("premature query")).is_err()
@@ -829,6 +843,11 @@ mod tests {
         let report = publication_report(&task, "test", at + 300, lookup)?;
         assert_eq!(report["record_matched"], true);
         assert_eq!(report["complete"], false);
+        let empty = publication_report(&task, "test", at, |_, _, _| {
+            Ok(publication::Evidence::EmptyList)
+        })?;
+        assert_eq!(empty["outcome"], "empty_list");
+        assert_eq!(empty["record_matched"], false);
         for key in ["page", "notification", "delivery"] {
             assert!(report[key].is_null());
         }

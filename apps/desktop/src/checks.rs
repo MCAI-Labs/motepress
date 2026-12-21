@@ -16,6 +16,38 @@ fn inspect(exe: &Path, base: &Path, op: &str, id: &str) -> Result<String> {
     }
     Ok(line)
 }
+fn record(ui: &Desktop, id: &str, action: &str, note: &str, account: &str) {
+    let mut items: Vec<Inspection> = ui.get_inspections().iter().collect();
+    let updated = Inspection {
+        id: id.into(),
+        action: action.into(),
+        note: note.into(),
+        account: account.into(),
+    };
+    if let Some(previous) = items
+        .iter_mut()
+        .find(|item| item.id == id && item.action == action)
+    {
+        *previous = updated;
+    } else {
+        items.push(updated);
+    }
+    ui.set_inspections(model(items));
+}
+
+pub fn begin(ui: &Desktop, id: &str, action: &str, note: &str, account: &str) {
+    ui.set_review_busy(true);
+    ui.set_inspection_busy_label(format!("{id} · 正在{action}").into());
+    record(ui, id, action, note, account);
+}
+
+pub fn end(ui: &Desktop, id: &str, action: &str, note: &str, account: &str) {
+    let checked = catalog::clock(time::OffsetDateTime::now_utc().unix_timestamp());
+    record(ui, id, action, &format!("{checked} · {note}"), account);
+    ui.set_review_busy(false);
+    ui.set_inspection_busy_label("".into());
+}
+
 pub fn connect(ui: &Desktop, state: Rc<RefCell<State>>) {
     let weak = ui.as_weak();
     let data = state.clone();
@@ -30,14 +62,15 @@ pub fn connect(ui: &Desktop, state: Rc<RefCell<State>>) {
         let state = data.borrow();
         let base = tasks::base(&state.workspace, &state.drafts, &id);
         let alias = official::binding(&state.drafts);
-        let (Ok(base), Ok(Some(alias))) = (base, alias) else {
-            ui.set_probe_id(id);
-            ui.set_probe_text("请核对本地排期并绑定官方统计账号".into());
+        let Ok(base) = base else {
+            end(&ui, &id, "官方发表查询", "本地排期或交接包冲突", "");
             return;
         };
-        ui.set_probe_id(id.clone());
-        ui.set_probe_text("正在查询官方发表记录…".into());
-        ui.set_review_busy(true);
+        let Ok(Some(alias)) = alias else {
+            end(&ui, &id, "官方发表查询", "请先绑定官方统计账号", "");
+            return;
+        };
+        begin(&ui, &id, "官方发表查询", "正在读取微信官方接口…", &alias);
         let weak = ui.as_weak();
         let id = id.to_string();
         std::thread::spawn(move || {
@@ -51,19 +84,18 @@ pub fn connect(ui: &Desktop, state: Rc<RefCell<State>>) {
                 let report: serde_json::Value = serde_json::from_slice(&output.stdout)?;
                 ensure!(report["id"] == id, "发表记录与稿件不匹配");
                 let status = report["status"].as_str().context("缺少发表核对状态")?;
-                Ok(format!("{status} · 手机排版、通知和送达待核实"))
+                Ok(status.to_owned())
             };
             let note =
                 lookup().unwrap_or_else(|_| "无法读取官方记录，请核对排期时间和接口权限".into());
             let _ = weak.upgrade_in_event_loop(move |ui| {
-                ui.set_probe_text(note.into());
-                ui.set_review_busy(false);
+                end(&ui, &id, "官方发表查询", &note, &alias);
             });
         });
     });
     ui.on_inspect(move |key, action| {
         let ui = weak.unwrap();
-        if ui.get_review_busy() {
+        if ui.get_isolated() || ui.get_review_busy() {
             return;
         }
         let data = state.borrow();
@@ -121,9 +153,15 @@ pub fn connect(ui: &Desktop, state: Rc<RefCell<State>>) {
             return;
         }
         ui.set_agent_ticket("".into());
-        ui.set_review_busy(true);
-        ui.set_probe_id(id.clone().into());
-        ui.set_probe_text("正在核对…".into());
+        let operation = match action {
+            0 => "环境预检",
+            1 => "预约核对",
+            2 => "任务状态",
+            3 => "注册本机验收",
+            4 => "移除本机验收",
+            _ => return,
+        };
+        begin(&ui, &id, operation, "正在读取…", "");
         if handoff {
             ui.set_report("正在检查交接包…".into());
         }
@@ -169,8 +207,7 @@ pub fn connect(ui: &Desktop, state: Rc<RefCell<State>>) {
             let _ = weak.upgrade_in_event_loop(move |ui| {
                 let now = catalog::clock(time::OffsetDateTime::now_utc().unix_timestamp());
                 let result = format!("{} · {msg}", &now[11..]);
-                ui.set_probe_text(result.clone().into());
-                ui.set_review_busy(false);
+                end(&ui, &id, operation, &msg, "");
                 if handoff && panels::current(&ui).as_deref().ok() == Some(&id) {
                     ui.set_report(format!("{id} · {result}").into());
                 }

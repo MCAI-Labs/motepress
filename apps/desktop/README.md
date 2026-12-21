@@ -1,4 +1,4 @@
-# MotePress Desktop · v0.8.90
+# MotePress Desktop · v0.8.91
 
 Rust + Slint 桌面正式版。使用系统窗口和软件渲染，日常编辑不启动 HTTP 服务或浏览器。Web Studio 仍可单独运行。
 
@@ -238,8 +238,14 @@ python3 -I -B apps/desktop/macos/components.py desktop "$candidate" "$installed"
 
 桌面版在 macOS、Linux 和 Windows 均可填写 JSON 绝对路径打开工作区。最近列表分别使用 Application Support、XDG_CONFIG_HOME 与 APPDATA。Windows 使用 motepress.exe 和 Python 3。钥匙串、launchd、系统选图和签名维护限 macOS。其他平台可拖入图片。对可信候选包执行 bash apps/desktop/macos/verify-package.sh "/absolute/path/MotePress.app"。脚本在临时目录构造三篇合成稿，检查签名、版本、十次冷启动、百次切换、各主题和排期文件校验。不会修改已安装程序或在线内容。
 
-### v0.8.90 组件及任务核对
+### 组件及任务核对
 
 首页和任务中心使用相同的官方累计阅读人数及统计日期。通知和送达数各自标明采样时间。旧版采集留在历史报告。待验收数量包含首次等待、等待复查和已到检查时间的任务。
 
 在 macOS 上，先用 `python3 -I -B apps/desktop/macos/components.py COMPONENT CANDIDATE TARGET --preflight` 检查候选签名、目标身份、占用和后台任务状态。COMPONENT 支持 desktop、official 和 verify。后台组件必须处于已卸载且空闲的状态。验收组件还要求所有关联任务已完成。用核准摘要执行安装后，会验证组件版本，失败时恢复原文件。每次只更换所选组件。
+
+### 窄窗口与键盘
+
+空间不足时，创作室提供「正文」和「实时预览」切换。工具栏分行后仍可访问查找、格式化和编辑操作。按钮使用 Tab 聚焦，Enter 或空格激活。标签页可用 Alt 加左右方向键移动，并用带名称的固定及关闭按钮操作。
+
+任务中心把下次验收时间、历史核验、通知和统计分别展示。发布日历的核对按钮按文章显示本次结果。官方接口的空列表、未匹配和失败均有单独提示。查询结果在当前窗口内保留，历史验收结果仍从工作空间读取。

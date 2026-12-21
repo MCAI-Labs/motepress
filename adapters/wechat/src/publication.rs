@@ -25,13 +25,33 @@ pub fn public_url(raw: &str) -> bool {
             .all(|k| fields.iter().any(|(n, v)| n == *k && key(v)))
 }
 
+pub enum Evidence {
+    EmptyList,
+    NoMatch,
+    Ambiguous,
+    Matched(String),
+}
+
 pub fn lookup(account: &str, title: &str, at: i64) -> Result<Option<String>> {
+    match evidence(account, title, at)? {
+        Evidence::Matched(url) => Ok(Some(url)),
+        Evidence::EmptyList | Evidence::NoMatch => Ok(None),
+        Evidence::Ambiguous => bail!("ambiguous publication"),
+    }
+}
+
+pub fn evidence(account: &str, title: &str, at: i64) -> Result<Evidence> {
     let (client, _) = Wechat::connect(account)?;
     select(&client.published()?, title, at)
 }
-fn select(data: &Value, title: &str, at: i64) -> Result<Option<String>> {
+
+fn select(data: &Value, title: &str, at: i64) -> Result<Evidence> {
+    let records = data["item"].as_array().context("missing records")?;
+    if records.is_empty() {
+        return Ok(Evidence::EmptyList);
+    }
     let mut result = None;
-    for record in data["item"].as_array().context("missing records")? {
+    for record in records {
         let content = &record["content"];
         let Some(items) = content["news_item"].as_array() else {
             continue;
@@ -51,13 +71,13 @@ fn select(data: &Value, title: &str, at: i64) -> Result<Option<String>> {
             continue;
         }
         let url = article["url"].as_str().context("missing article URL")?;
-        ensure!(
-            public_url(url) && result.is_none(),
-            "ambiguous publication or unsafe URL"
-        );
+        ensure!(public_url(url), "unsafe URL");
+        if result.is_some() {
+            return Ok(Evidence::Ambiguous);
+        }
         result = Some(url.to_owned());
     }
-    Ok(result)
+    Ok(result.map_or(Evidence::NoMatch, Evidence::Matched))
 }
 
 #[cfg(test)]
@@ -69,9 +89,19 @@ mod tests {
         let url = "https://mp.weixin.qq.com/s/test";
         let item = json!({"content":{"update_time":5000,"news_item":[{"title":"Demo","url":url}]}});
         let data = json!({"item":[item]});
-        assert_eq!(select(&data, "Demo", 4999).unwrap().as_deref(), Some(url));
-        assert!(select(&data, "Demo", 0).unwrap().is_none());
-        assert!(select(&json!({"item":[item,item]}), "Demo", 5000).is_err());
+        assert!(matches!(select(&data, "Demo", 4999).unwrap(), Evidence::Matched(u) if u == url));
+        assert!(matches!(
+            select(&data, "Demo", 0).unwrap(),
+            Evidence::NoMatch
+        ));
+        assert!(matches!(
+            select(&json!({"item":[]}), "Demo", 5000).unwrap(),
+            Evidence::EmptyList
+        ));
+        assert!(matches!(
+            select(&json!({"item":[item,item]}), "Demo", 5000).unwrap(),
+            Evidence::Ambiguous
+        ));
         for bad in [
             "https://mp.weixin.qq.com/s/foo?token=x",
             "https://mp.weixin.qq.com/cgi-bin/home",
