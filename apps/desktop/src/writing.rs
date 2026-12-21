@@ -75,6 +75,7 @@ fn edit(text: &str, anchor: i32, cursor: i32, style: &str) -> Snippet {
 }
 
 pub fn connect(ui: &Desktop) {
+    ui.on_safe_offset(|s, i| s.floor_char_boundary((i.max(0) as usize).min(s.len())) as i32);
     ui.on_format_text(|text, a, b, style| edit(&text, a, b, &style));
     ui.on_line_at(|s, n| {
         s[..s.floor_char_boundary((n.max(0) as usize).min(s.len()))]

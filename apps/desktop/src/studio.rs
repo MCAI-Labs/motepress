@@ -1,9 +1,11 @@
-//! Session-only tabs keyed by immutable article ID, never by catalog position.
+//! Workspace tabs keyed by immutable article ID, never by catalog position.
 use super::*;
 use std::cell::Cell;
 
 #[derive(Default)]
 struct Tabs {
+    pinned: usize,
+    carets: BTreeMap<slint::SharedString, (i32, i32)>,
     open: Vec<slint::SharedString>,
     closed: Vec<slint::SharedString>,
     positions: BTreeMap<slint::SharedString, f32>,
@@ -11,6 +13,55 @@ struct Tabs {
 }
 
 impl Tabs {
+    fn arrange(&mut self, id: &str, delta: i32) {
+        let Some(i) = self.open.iter().position(|v| v == id) else {
+            return;
+        };
+        let target = if delta == 0 {
+            if i < self.pinned {
+                self.pinned -= 1;
+                self.pinned
+            } else {
+                self.pinned += 1;
+                self.pinned - 1
+            }
+        } else {
+            let (min, max) = if i < self.pinned {
+                (0, self.pinned - 1)
+            } else {
+                (self.pinned, self.open.len() - 1)
+            };
+            i.saturating_add_signed(delta as isize).clamp(min, max)
+        };
+        let item = self.open.remove(i);
+        self.open.insert(target, item);
+    }
+    fn remember(&mut self, ui: &Desktop) {
+        if !self.active.is_empty() {
+            self.carets
+                .insert(self.active.clone(), (ui.get_mark(), ui.get_point()));
+            self.positions
+                .insert(self.active.clone(), ui.get_scroll_ratio());
+        }
+    }
+    fn snapshot(&self) -> session::Session {
+        session::Session {
+            open: self.open.iter().map(ToString::to_string).collect(),
+            active: self.active.to_string(),
+            pinned: self.pinned,
+            positions: self
+                .open
+                .iter()
+                .map(|k| {
+                    let (a, b) = self.carets.get(k).copied().unwrap_or_default();
+                    (
+                        k.to_string(),
+                        (self.positions.get(k).copied().unwrap_or_default(), a, b),
+                    )
+                })
+                .collect(),
+        }
+    }
     fn activate(&mut self, id: slint::SharedString, position: f32) -> f32 {
         if self.active == id {
             return position;
@@ -30,12 +81,16 @@ impl Tabs {
     }
     fn close(&mut self, id: &str) -> Option<slint::SharedString> {
         let i = self.open.iter().position(|v| v == id)?;
+        if i < self.pinned {
+            return None;
+        }
         self.closed.push(self.open.remove(i));
         self.open
             .get(i.min(self.open.len().saturating_sub(1)))
             .cloned()
     }
     fn display(&self, ui: &Desktop) {
+        ui.set_pinned(self.pinned as i32);
         ui.set_tabs(model(self.open.clone()));
         ui.set_can_reopen(!self.closed.is_empty());
     }
@@ -81,8 +136,53 @@ fn interpolate(a: (f32, f32), b: (f32, f32), x: f32) -> f32 {
     }
     a.1 + (b.1 - a.1) * ((x - a.0) / (b.0 - a.0)).clamp(0., 1.)
 }
-pub fn connect(ui: &Desktop) {
-    let tabs = Rc::new(RefCell::new(Tabs::default()));
+pub fn connect(ui: &Desktop, dir: &Path) -> Result<()> {
+    let path = catalog::file(dir, "settings/studio-session.json")?;
+    let saved = session::Session::read(&path, |id| {
+        ui.get_stories().iter().any(|s| s.local && s.id == id)
+    });
+    let writable = saved.is_ok();
+    if !writable {
+        ui.set_status("会话文件异常，保留原件，本次不写入会话".into());
+    }
+    let saved = saved.unwrap_or_default();
+    let mut initial = Tabs {
+        open: saved.ids(),
+        pinned: saved.pinned,
+        ..Default::default()
+    };
+    for (id, &(ratio, a, b)) in &saved.positions {
+        initial
+            .positions
+            .insert(id.as_str().into(), ratio.clamp(0., 1.));
+        initial.carets.insert(id.as_str().into(), (a, b));
+    }
+    initial.display(ui);
+    let tabs = Rc::new(RefCell::new(initial));
+    let state = tabs.clone();
+    let weak = ui.as_weak();
+    let mut last = saved;
+    let restore = last.active.clone();
+    ui.on_checkpoint(move || {
+        let ui = weak.unwrap();
+        let mut t = state.borrow_mut();
+        t.remember(&ui);
+        let next = t.snapshot();
+        if writable && next != last {
+            if next.save(&path).is_ok() {
+                last = next;
+            } else {
+                ui.set_status("会话位置保存失败，正文独立保存".into());
+            }
+        }
+    });
+    let state = tabs.clone();
+    let weak = ui.as_weak();
+    ui.on_arrange(move |id, delta| {
+        let mut t = state.borrow_mut();
+        t.arrange(&id, delta);
+        t.display(&weak.unwrap());
+    });
     let store = tabs.clone();
     let weak = ui.as_weak();
     ui.on_activate_tab(move |id| {
@@ -94,6 +194,10 @@ pub fn connect(ui: &Desktop) {
         if t.active == id {
             return;
         }
+        t.remember(&ui);
+        let (a, b) = t.carets.get(&id).copied().unwrap_or_default();
+        ui.set_mark(a);
+        ui.set_point(b);
         let position = t.activate(id.clone(), ui.get_scroll_ratio());
         t.display(&ui);
         ui.set_scroll_ratio(position);
@@ -126,6 +230,10 @@ pub fn connect(ui: &Desktop) {
             return;
         };
         let next = if close {
+            if t.open.iter().take(t.pinned).any(|k| k == &id) {
+                return;
+            }
+            t.remember(&ui);
             let next = t.close(&id);
             t.display(&ui);
             if id != t.active {
@@ -178,6 +286,10 @@ pub fn connect(ui: &Desktop) {
             .borrow()
             .project(ui.get_blocks().iter().map(|b| b.row), pos, src, dst, back)
     });
+    if !restore.is_empty() {
+        ui.invoke_tab_action(restore.into(), false);
+    }
+    Ok(())
 }
 #[cfg(test)]
 mod tests {
@@ -191,6 +303,20 @@ mod tests {
         assert_eq!(tabs.activate("A".into(), 0.7), 0.4);
         assert_eq!(tabs.activate("B".into(), 0.5), 0.7);
         assert!(tabs.closed.is_empty());
+    }
+    #[test]
+    fn order_and_pins() {
+        let mut t = Tabs::default();
+        for k in ["a", "b", "c"] {
+            t.activate(k.into(), 0.);
+        }
+        t.arrange("c", 0);
+        t.arrange("b", -5);
+        t.close("c");
+        assert_eq!(t.snapshot().open, ["c", "b", "a"]);
+        t.arrange("c", 0);
+        t.close("c");
+        assert_eq!(t.open.len(), 2);
     }
     #[test]
     fn tall_image_and_reflow() {

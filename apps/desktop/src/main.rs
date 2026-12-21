@@ -31,6 +31,8 @@ mod organize;
 mod panels;
 mod preview;
 mod remote;
+mod revise;
+mod session;
 mod studio;
 mod tasks;
 mod verify;
@@ -388,7 +390,8 @@ fn connect(ui: &Desktop, state: State) -> slint::Timer {
     maintenance::connect(ui, state.clone());
     organize::connect(ui, state.clone());
     writing::connect(ui);
-    studio::connect(ui);
+    revise::connect(ui);
+
     assist::connect(ui);
     panels::connect(ui, state.clone());
     operations::connect(ui, state.clone());
@@ -468,6 +471,11 @@ fn connect(ui: &Desktop, state: State) -> slint::Timer {
                     .map(|s| s.id)
                     == id
             {
+                let snippet = if snippet.is_empty() {
+                    slint::platform::Key::Backspace.into()
+                } else {
+                    snippet
+                };
                 ui.set_synthetic(true);
                 ui.window()
                     .dispatch_event(slint::platform::WindowEvent::KeyPressed {
@@ -727,10 +735,14 @@ fn main() -> Result<()> {
         ui.set_status(format!("{recovered} 份中断编辑已保留，请在版本历史中比较恢复").into());
     }
     let _alerts = alerts::watch(&ui, args.verify_ui.is_none());
+    let copies = state.drafts.clone();
     let _refresh = connect(&ui, state);
+    studio::connect(&ui, &copies)?;
     if let Some(output) = args.verify_ui {
         verify::exercise(&ui, output)
     } else {
-        ui.run().map_err(Into::into)
+        ui.run()?;
+        ui.invoke_checkpoint();
+        Ok(())
     }
 }

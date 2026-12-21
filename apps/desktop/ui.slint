@@ -10,7 +10,7 @@ export struct ReadingBar { stamp:string, amount:string, ratio:float, source:stri
 export struct Trend { title:string, value:string, growth:string, notice:string, review:string, bars:[ReadingBar] }
 export struct Daily { day:string, summary:string, rows:[Trend] }
 export struct Day { label:string, iso:string, booked:bool, today:bool }
-export struct Block {tokens:[Token],row:int, start:int, cells:[string], rich:styled-text, body:string, kind:int, picture:image, ratio:float }
+export struct Block {code-line:bool,tokens:[Token],row:int, start:int, cells:[string], rich:styled-text, body:string, kind:int, picture:image, ratio:float }
 
 global Colors {
     in-out property<bool> night;
@@ -74,9 +74,17 @@ export component Desktop inherits Window {
     pure callback outline(string)->[string];
     pure callback locate(string,int)->int;
     pure callback find-text(string,string,int)->int;
+    pure callback safe-offset(string,int)->int;
     pure callback bytes-len(string)->int;
     pure callback replace-text(string,string,string)->string;
     in property<[string]> tabs;
+    in property<int> pinned;
+    in-out property<int> mark;
+    in-out property<int> point;
+    in property<bool> dirty;
+    callback checkpoint();
+    callback arrange(string,int);
+    Timer { interval:1000ms;running:true;triggered=>{root.checkpoint();} }
     in property<bool> can-reopen;
     callback activate-tab(string);
     callback tab-action(string,bool);
@@ -87,6 +95,19 @@ export component Desktop inherits Window {
     in-out property<bool> tools;
     in-out property<int> offset;
     in-out property<string> needle;
+    in-out property<bool> regex-mode;
+    in-out property<bool> case-mode:true;
+    in-out property<bool> scoped;
+    in-out property<int> scope-start;
+    in-out property<int> scope-end;
+    in-out property<string> match-info;
+    in-out property<bool> navigator;
+    in-out property<length> nav-width:162px;
+    in-out property<float> preview-progress;
+    in-out property<float> wheel-start;
+    in-out property<int> select-tick;
+    callback revise(string,int,int)->Snippet;
+    changed needle=>{root.match-info="";}
     in-out property<string> replacement;
     in property<[string]> insert-images;
     in-out property<bool> syntax:true;
@@ -873,13 +894,21 @@ export component Desktop inherits Window {
                         content-height:self.visible-height;
                         HorizontalLayout {
                             height:30px;spacing:5px;alignment:start;
-                            for id in root.tabs:Rectangle {
+                            for id[k] in root.tabs:Rectangle {
                                 width:145px;border-radius:7px;
                                 background:id==root.stories[root.current].id?Colors.surface:Colors.line;
                                 if id==root.stories[root.current].id:Rectangle {x:8px;y:27px;width:129px;height:3px;background:Colors.accent;}
-                                Label {x:11px;width:100px;text:id;font-size:14px;font-weight:600;}
-                                TouchArea {width:110px;mouse-cursor:pointer;clicked=>{root.tab-action(id,false);}}
-                                Action {x:112px;height:28px;width:30px;caption:"×";tap=>{root.tab-action(id,true);}}
+                                Action {x:0px;width:28px;height:28px;caption:k<root.pinned?"★":"☆";tap=>{root.arrange(id,0);}}
+                                Label {x:29px;width:86px;text:(root.dirty && id==root.stories[root.current].id?"● ":"")+id;font-size:14px;font-weight:600;}
+                                TouchArea {x:28px;width:86px;mouse-cursor:pointer;
+                                    pointer-event(e)=>{
+                                        if e.kind==PointerEventKind.up && e.button==PointerEventButton.left {
+                                            let d=round((self.mouse-x - self.pressed-x)/150px);
+                                            if d!=0 {root.arrange(id,d);}else{root.tab-action(id,false);}
+                                        }
+                                    }
+                                }
+                                if k>=root.pinned:Action {x:114px;height:28px;width:28px;caption:"×";tap=>{root.tab-action(id,true);}}
                             }
                         }
                     }
@@ -898,16 +927,26 @@ export component Desktop inherits Window {
                     Action {caption:"导出 HTML";tap=>{root.export-html(0);}}
                 }
                 if root.tools:HorizontalLayout {height:42px;spacing:6px;
- ComboBox {width:150px;model:root.outline(root.markdown);selected(v)=>{if self.current-index>0 {editor.focus();root.offset=root.locate(root.markdown,self.current-index - 1);editor.set-selection-offsets(root.offset,root.offset);self.current-index=0;}}}
- LineEdit {property<bool> request:root.focus-search;init=>{if root.focus-search {self.focus();root.focus-search=false;}} changed request=>{if self.request {self.focus();root.focus-search=false;}}text <=> root.needle;placeholder-text:"查找";edited(v)=>{root.offset=0;}}
- Action {width:75px;caption:"下一处";tap=>{root.offset=root.find-text(root.markdown,root.needle,root.offset);if root.offset>=0 {editor.focus();editor.set-selection-offsets(root.offset,root.offset+root.bytes-len(root.needle));root.offset+=root.bytes-len(root.needle);}}}
+ Action {width:62px;caption:"大纲";active:root.navigator;tap=>{root.navigator=!root.navigator;}}
+ LineEdit {property<bool> request:root.focus-search;init=>{if self.request {self.focus();root.focus-search=false;}} changed request=>{if self.request {self.focus();root.focus-search=false;}}text <=> root.needle;placeholder-text:"查找";}
  LineEdit {text <=> root.replacement;placeholder-text:"替换为";}
- Action {width:86px;caption:"全部替换";tap=>{if root.needle!="" && root.find-text(root.markdown,root.needle,0)>=0 {editor.focus();editor.set-selection-offsets(0,root.bytes-len(root.markdown));root.insert(root.replace-text(root.markdown,root.needle,root.replacement));root.offset=0;}}}
+ for op in ["上一处","下一处","替换","全部替换"]:Action {width:op=="全部替换"?82px:64px;caption:op;tap=>{editor.revise-text(op);}}
  ComboBox {width:90px;model:["rust","toml","json","bash","python","text"];current-value <=> root.lang;}
  Action {width:70px;caption:"代码块";tap=>{editor.focus();root.insert("\n```"+root.lang+"\n\n```\n");}}
  Action {width:60px;caption:"表格";tap=>{editor.assist("table");}}
  }
- if root.tools && root.offset<0:Note {height:20px;text:"未找到匹配文字";}
+ if root.tools:HorizontalLayout {height:30px;spacing:5px;
+    Action {height:30px;width:84px;caption:"区分大小写";active:root.case-mode;tap=>{root.case-mode=!root.case-mode;root.match-info="";}}
+    Action {height:30px;width:58px;caption:"正则";active:root.regex-mode;tap=>{root.regex-mode=!root.regex-mode;root.match-info="";}}
+    Action {height:30px;width:82px;caption:"限定选区";active:root.scoped;tap=>{
+        root.scope-start=min(editor.anchor-position-byte-offset,editor.cursor-position-byte-offset);
+        root.scope-end=max(editor.anchor-position-byte-offset,editor.cursor-position-byte-offset);
+        root.scoped=!root.scoped && root.scope-end>root.scope-start;
+        root.match-info=root.scoped?"已锁定选区，编辑后解除":"请先选中范围";
+    }}
+    Note {text:root.match-info;}
+    for op in ["上移","下移","复制行","整理"]:Action {height:30px;width:65px;caption:op;tap=>{editor.revise-text(op);}}
+ }
  if root.fields && !root.writing: Card {
                     height:148px;
                     VerticalLayout {
@@ -931,7 +970,27 @@ export component Desktop inherits Window {
                     }
                 }
                 HorizontalLayout {
-                    spacing:14px;
+                    spacing:8px;
+                    if root.navigator && !root.writing:Card {
+                        width:root.nav-width;
+                        VerticalLayout {padding:8px;spacing:6px;
+                            Action {height:30px;caption:"文章大纲  ‹";tap=>{root.navigator=false;}}
+                            ScrollView {horizontal-scrollbar-policy:always-off;
+                                VerticalLayout {width:parent.visible-width;alignment:start;spacing:3px;
+                                    for heading[i] in root.outline(root.markdown):Rectangle {
+                                        height:i==0?0px:36px;clip:true;border-radius:5px;
+                                        background:nav-hit.has-hover?Colors.line:transparent;
+                                        Note {text:heading;color:Colors.ink;}
+                                        nav-hit:=TouchArea {mouse-cursor:pointer;clicked=>{
+                                            let at=root.locate(root.markdown,i - 1);editor.focus();editor.set-selection-offsets(at,at);
+                                        }}
+                                    }
+                                }
+                            }
+                        }
+                        TouchArea {x:parent.width - 6px;width:6px;mouse-cursor:col-resize;
+                            moved=>{if self.pressed{root.nav-width=clamp(root.nav-width + self.mouse-x - self.pressed-x,118px,245px);}}}
+                    }
                     Card {
                         VerticalLayout {
                             padding:12px;spacing:8px;
@@ -975,19 +1034,23 @@ export component Desktop inherits Window {
                                     color:Colors.ink;
                                     init => {self.enter-tab();}
                                     function enter-tab(){
-                                        self.pending-style="";
+                                        root.scoped=false;root.match-info="";self.pending-style="";
                                         root.activate-tab(self.article-id);
                                         let saved=root.scroll-ratio;
                                         self.focus();
-                                        self.set-selection-offsets(0,0);
+                                        self.set-selection-offsets(root.safe-offset(self.text,root.mark),root.safe-offset(self.text,root.point));
                                         root.scroll-ratio=saved;
                                         source.content-y=-root.scroll-ratio * source.extent * 1px;
                                     }
                                     property<string> article-id:root.stories[root.current].id;
                                     changed article-id => {self.enter-tab();}
+                                    property<int> select-request:root.select-tick;
+                                    changed select-request=>{self.set-selection-offsets(root.safe-offset(self.text,root.mark),root.safe-offset(self.text,root.point));}
                                     text <=> root.markdown;font-size:16px;wrap:word-wrap;line-height-factor:source.leading;
                                     property<int> line:root.line-at(self.text,self.cursor-position-byte-offset);
                                     property<int> after-edit:-1;
+                                    changed cursor-position-byte-offset=>{root.point=self.cursor-position-byte-offset;}
+                                    changed anchor-position-byte-offset=>{root.mark=self.anchor-position-byte-offset;}
                                     function assist(key:string)->bool {
                                         let a=root.suggest(self.text,self.anchor-position-byte-offset,self.cursor-position-byte-offset,key);
                                         if !a.handled {
@@ -1002,6 +1065,13 @@ export component Desktop inherits Window {
                                             root.insert(a.body);
                                         }
                                         return true;
+                                    }
+                                    function revise-text(op:string){
+                                        let result=root.revise(op,self.anchor-position-byte-offset,self.cursor-position-byte-offset);
+                                        if result.start<0{return;}
+                                        self.focus();
+                                        self.set-selection-offsets(result.start,result.end);
+                                        if op!="上一处" && op!="下一处"{root.insert(result.body);}
                                     }
                                     function apply-format(style:string) {
                                         self.focus();
@@ -1046,7 +1116,7 @@ export component Desktop inherits Window {
                                     }
                                     edited=>{
                                         if root.synthetic && self.after-edit>=0 {self.set-selection-offsets(self.after-edit,self.after-edit);}
-                                        self.after-edit=-1;
+                                        root.scoped=false;self.after-edit=-1;
                                         root.edit();
                                     }
                                 }
@@ -1056,6 +1126,7 @@ export component Desktop inherits Window {
                                         init=>{root.measure-row(false,i,self.y/1px);}
                                         changed y=>{root.measure-row(false,i,self.y/1px);}
                                         height:max(1,round(paint.preferred-height / 22px)) * 22px;
+                                        background:i+1==editor.line?Colors.accent.transparentize(0.94):transparent;
                                         property<color> tint:line.kind==1?Colors.accent:line.kind==2?(root.dark?#83d4fe:#16659c):line.kind==3?(root.dark?#64dec7:#007668):Colors.ink;
                                         if root.numbers:Text {x:0px;y:0px;text:i+1;width:34px;font-size:12px;color:i+1==editor.line?Colors.accent:Colors.quiet;horizontal-alignment:right;vertical-alignment:top;}
                                         mask:=Rectangle {property<color> foreground:parent.tint;
@@ -1096,9 +1167,9 @@ export component Desktop inherits Window {
                                 property<bool> linked:root.sync-scroll;
                                 changed linked=>{if self.linked {self.content-y=self.target;}}
                                 changed target=>{if root.sync-scroll {self.content-y=self.target;}}
-                                changed content-y=>{if root.sync-scroll && self.extent>0 && source.extent>0 && Math.abs(self.content-y - self.target)>0.5px {root.scroll-ratio=root.project(-self.content-y/1px,source.extent,self.extent,true,root.layout-tick)/max(1,source.extent);}}
+                                changed content-y=>{root.preview-progress=-self.content-y/max(1px,self.content-height - self.visible-height);if root.sync-scroll && self.extent>0 && source.extent>0 && Math.abs(self.content-y - self.target)>0.5px {root.scroll-ratio=root.project(-self.content-y/1px,source.extent,self.extent,true,root.layout-tick)/max(1,source.extent);}}
                                 VerticalLayout {
-                                    width:parent.visible-width;padding:14px;spacing:12px;alignment:start;
+                                    width:parent.visible-width;padding:14px;spacing:0px;alignment:start;
                                     if root.headline!="":Label {text:root.headline;wrap:word-wrap;font-size:21px;font-weight:800;color:device.ink;}
                                     if root.author!="" || root.brand!="":Note {text:root.author+(root.author!="" && root.brand!=""?"   /   ":"")+root.brand;color:device.accent;font-weight:600;height:23px;}
                                     if root.theme==1:Rectangle {height:1px;background:device.accent;}
@@ -1106,22 +1177,26 @@ export component Desktop inherits Window {
                                         init=>{root.measure-row(true,j,self.y/1px);}
                                         changed y=>{root.measure-row(true,j,self.y/1px);}
                                         TouchArea {mouse-cursor:text;clicked=>{editor.focus();editor.set-selection-offsets(b.start,b.start);}}
-                                        if b.kind==5 || b.kind==6:HorizontalLayout {
+                                        grid:=HorizontalLayout {
+                                            visible:b.kind==5 || b.kind==6;
                                             spacing:2px;
                                             for cell in b.cells:Rectangle {
                                                 background:b.kind==6?device.accent.transparentize(0.78):device.accent.transparentize(0.92);
-                                                Label {x:4px;width:parent.width - 8px;text:cell;wrap:word-wrap;font-size:14px;color:device.ink;}
+                                                width:(grid.width - 2px * (b.cells.length - 1))/max(1,b.cells.length);
+                                                min-height:cell-text.preferred-height + 12px;
+                                                cell-text:=Label {x:4px;width:max(1px,parent.width - 8px);text:cell;wrap:word-wrap;font-size:14px;color:device.ink;}
                                             }
                                         }
-                                        height:b.kind>=5?max(36px,copy.preferred-height + 12px):b.kind == 3 ? self.width * b.ratio : b.kind==4?rich-copy.preferred-height + 10px:copy.preferred-height + 10px;
+                                        property<length> gap:b.kind>=5 || b.code-line?0px:12px;
+                                        height:self.gap + (b.kind>=5?max(36px,grid.min-height):b.kind == 3 ? self.width * b.ratio : b.kind==4?rich-copy.preferred-height + 10px:copy.preferred-height + (b.code-line?4px:10px));
                                         rich-copy:=StyledText {visible:b.kind==4;width:parent.width;text:b.rich;default-font-size:16px;default-color:device.ink;link-color:device.accent;}
                                         background:b.kind == 2 ? (root.phone-dark ? #29394d : [#eff5fc,#f5eadc,#162639,#e7f5f1,#fff3c8][root.theme]) : transparent;
                                         copy:=Label {
-                                            visible:b.kind<4;width:parent.width;text:b.body;wrap:word-wrap;font-size:b.kind == 1 ? 20px : 16px;
+                                            visible:b.kind<4;x:b.code-line?6px:0px;width:parent.width - 2 * self.x;text:b.body;font-family:b.code-line?"Menlo":"";wrap:word-wrap;font-size:b.kind == 1 ? 20px : b.code-line?14px:16px;
                                             font-weight:b.kind == 1 ? 700 : 400;
                                             color:b.kind==1?device.accent:device.ink;
                                         }
-                                        if b.kind == 3: Image {width:100%;height:100%;source:b.picture;image-fit:contain;}
+                                        if b.kind == 3: Image {width:100%;height:parent.height - parent.gap;source:b.picture;image-fit:contain;}
                                     }
                                 }
                             }

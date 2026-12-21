@@ -77,8 +77,23 @@ pub fn render(md: &str, pictures: &Pictures) -> Vec<Block> {
             }
             NodeValue::Heading(_) => 1,
             NodeValue::CodeBlock(code) => {
-                text.push_str(&code.literal);
-                2
+                // A tall code fence needs one clickable anchor per logical line.
+                for (n, line) in code.literal.lines().enumerate() {
+                    let line_row = row + usize::from(code.fenced) + n;
+                    out.push(Block {
+                        kind: 2,
+                        code_line: true,
+                        body: if line.is_empty() {
+                            " ".into()
+                        } else {
+                            line.into()
+                        },
+                        row: line_row as i32,
+                        start: starts.get(line_row).copied().unwrap_or(start as usize) as i32,
+                        ..Default::default()
+                    });
+                }
+                continue;
             }
             NodeValue::Paragraph => 0,
             _ => continue,
@@ -187,4 +202,15 @@ fn source_anchors_include_tables_and_unicode() {
     assert_eq!(out[1].kind, 6);
     assert_eq!(out[2].kind, 5);
     assert_eq!(&md[out[3].start as usize..], "## 后");
+}
+
+#[test]
+fn code_lines_and_wrapped_table_cells() {
+    use slint::Model;
+    let md = "~~~rust\n  甲\n\n  乙\n~~~\n\n| X | Y |\n|---|---|\n| 🦀 | **很长** |";
+    let rows = render(md, &Pictures::new());
+    assert_eq!(rows[0].body, "  甲");
+    assert_eq!(rows[1].row, 2);
+    assert!(md[rows[2].start as usize..].starts_with("  乙"));
+    assert_eq!(rows[4].cells.row_data(1).unwrap(), "很长");
 }

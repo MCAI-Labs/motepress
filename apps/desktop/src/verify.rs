@@ -328,6 +328,7 @@ fn step(ui: &Desktop, out: &Path, n: usize) -> Result<bool> {
                             ui.get_scroll_ratio()
                         );
                         capture(ui, out, &format!("restored-{i}"))?;
+                        ui.set_wheel_start(ui.get_preview_progress());
                         // A single wheel event must move both panes without a second tick.
                         let window = ui.window();
                         let size = window.size().to_logical(window.scale_factor());
@@ -343,6 +344,12 @@ fn step(ui: &Desktop, out: &Path, n: usize) -> Result<bool> {
                     if i > 0 {
                         ensure!(ui.get_scroll_ratio() > 0.42, "source wheel event lost");
                         capture(ui, out, &format!("wheel-{i}"))?;
+                        ensure!(
+                            ui.get_preview_progress() > ui.get_wheel_start(),
+                            "phone pane did not follow: {} -> {}",
+                            ui.get_wheel_start(),
+                            ui.get_preview_progress()
+                        );
                     }
                     ui.set_scroll_ratio(0.);
                     ensure!(ui.get_current() == i as i32, "wrong article");
@@ -698,7 +705,16 @@ fn enhanced(ui: &Desktop, out: &Path, phase: &mut i32, n: usize) -> Result<bool>
             ui.set_markdown("## 示例标题\n\n> 示例引用\n\n```rust\nlet speed = 1; // 示例\n```\n\n| 名称 | 数量 |\n|---|---|\n| 示例 | 2 |".into());
             ui.invoke_edit();
             ensure!(ui.invoke_flush(), "editor save");
+            ui.set_navigator(true);
             ui.set_tools(true);
+            ui.set_needle("示例".into());
+            let found = ui.invoke_revise("下一处".into(), 0, 0);
+            ensure!(found.start == 3 && found.end == 9, "UTF-8 search offsets");
+            ui.set_regex_mode(true);
+            ui.set_needle("示[例]".into());
+            ui.set_replacement("样例".into());
+            let edit = ui.invoke_revise("替换".into(), found.start, found.end);
+            ensure!(edit.body == "样例", "single regex replace");
             ui.set_syntax(true);
             ui.set_fields(false);
             ensure!(
@@ -740,6 +756,55 @@ fn enhanced(ui: &Desktop, out: &Path, phase: &mut i32, n: usize) -> Result<bool>
             ensure!(ui.get_markdown().contains("(文)"), "caret outside pair");
             *phase = 24;
             return Ok(false);
+        }
+        30 => {
+            let first = ui
+                .get_stories()
+                .row_data(0)
+                .context("missing first article")?
+                .id;
+            ui.invoke_arrange(first.clone(), 0);
+            ui.invoke_tab_action(first, true);
+            ensure!(ui.get_pinned() == 1 && ui.get_current() == 0, "pin guard");
+            ui.set_mark(8);
+            ui.set_point(2);
+            ui.set_select_tick(1);
+        }
+        31 => {
+            // The native selection scrolls to the caret. Scroll away on the next frame.
+            ui.set_scroll_ratio(0.31);
+        }
+        32 => {
+            ensure!(
+                (ui.get_scroll_ratio() - 0.31).abs() < 0.01,
+                "pre-checkpoint position {}",
+                ui.get_scroll_ratio()
+            );
+            ui.invoke_checkpoint();
+            ui.set_page(5);
+            ui.set_mark(0);
+            ui.set_point(0);
+            ui.set_scroll_ratio(0.);
+            studio::connect(ui, &dir)?;
+        }
+        33 => {
+            ensure!(
+                ui.get_page() == 1
+                    && ui.get_pinned() == 1
+                    && ui.get_mark() == 8
+                    && ui.get_point() == 2,
+                "restored selection {} {}",
+                ui.get_mark(),
+                ui.get_point()
+            );
+            ensure!(
+                (ui.get_scroll_ratio() - 0.31).abs() < 0.01,
+                "restored scroll {}",
+                ui.get_scroll_ratio()
+            );
+            capture(ui, out, "session-reloaded")?;
+            println!("session reload, pin protection, selection and search OK");
+            return Ok(true);
         }
         24 => {
             *phase = 2;
@@ -824,7 +889,12 @@ fn enhanced(ui: &Desktop, out: &Path, phase: &mut i32, n: usize) -> Result<bool>
             println!(
                 "editor, batch labels, archive, recovery, seven-day chart, backup and restore OK"
             );
-            return Ok(true);
+            ui.set_fields(false);
+            ui.set_tools(false);
+            ui.set_navigator(false);
+            ui.invoke_choose(0);
+            *phase = 30;
+            return Ok(false);
         }
     }
     *phase += 1;

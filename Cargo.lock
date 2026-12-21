@@ -3326,7 +3326,7 @@ dependencies = [
 
 [[package]]
 name = "motepress"
-version = "0.8.55"
+version = "0.8.58"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -3348,7 +3348,7 @@ dependencies = [
 
 [[package]]
 name = "motepress-catalog"
-version = "0.8.55"
+version = "0.8.58"
 dependencies = [
  "anyhow",
  "motepress-core",
@@ -3361,7 +3361,7 @@ dependencies = [
 
 [[package]]
 name = "motepress-content"
-version = "0.8.55"
+version = "0.8.58"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -3372,7 +3372,7 @@ dependencies = [
 
 [[package]]
 name = "motepress-core"
-version = "0.8.55"
+version = "0.8.58"
 dependencies = [
  "anyhow",
  "serde",
@@ -3380,7 +3380,7 @@ dependencies = [
 
 [[package]]
 name = "motepress-desktop"
-version = "0.8.55"
+version = "0.8.58"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -3392,6 +3392,7 @@ dependencies = [
  "motepress-render",
  "motepress-theme",
  "motepress-wechat",
+ "regex",
  "rusqlite",
  "serde",
  "serde_json",
@@ -3405,7 +3406,7 @@ dependencies = [
 
 [[package]]
 name = "motepress-render"
-version = "0.8.55"
+version = "0.8.58"
 dependencies = [
  "anyhow",
  "motepress-content",
@@ -3415,7 +3416,7 @@ dependencies = [
 
 [[package]]
 name = "motepress-studio"
-version = "0.8.55"
+version = "0.8.58"
 dependencies = [
  "anyhow",
  "axum",
@@ -3437,7 +3438,7 @@ dependencies = [
 
 [[package]]
 name = "motepress-theme"
-version = "0.8.55"
+version = "0.8.58"
 dependencies = [
  "anyhow",
  "serde",
@@ -3446,7 +3447,7 @@ dependencies = [
 
 [[package]]
 name = "motepress-wechat"
-version = "0.8.55"
+version = "0.8.58"
 dependencies = [
  "anyhow",
  "base64 0.22.1",

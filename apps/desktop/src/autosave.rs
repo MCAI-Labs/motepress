@@ -31,6 +31,7 @@ impl Pending {
             failed && !doc.conflict
         });
         let ok = self.ids.borrow().is_empty();
+        ui.set_dirty(!ok || rescued);
         ui.set_save_failed(!ok || rescued);
         ui.set_status(
             if ok && !rescued {
@@ -59,6 +60,7 @@ pub fn connect(ui: &Desktop, state: Rc<RefCell<State>>) {
             return;
         };
         q.ids.borrow_mut().insert(id.clone());
+        ui.set_dirty(true);
         let delay = ui.get_save_delay();
         if delay == 0 || {
             let s = state.borrow();
