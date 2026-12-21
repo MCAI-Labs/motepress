@@ -803,6 +803,16 @@ fn enhanced(ui: &Desktop, out: &Path, phase: &mut i32, n: usize) -> Result<bool>
                 ui.get_scroll_ratio()
             );
             capture(ui, out, "session-reloaded")?;
+            ui.set_navigator(true);
+            ui.set_phone_width(430);
+        }
+        34 => {
+            ensure!(
+                (ui.get_source_progress() - 0.31).abs() < 0.01,
+                "source position after reflow {}",
+                ui.get_source_progress()
+            );
+            capture(ui, out, "session-reflow")?;
             println!("session reload, pin protection, selection and search OK");
             return Ok(true);
         }

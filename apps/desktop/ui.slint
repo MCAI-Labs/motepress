@@ -103,6 +103,7 @@ export component Desktop inherits Window {
     in-out property<string> match-info;
     in-out property<bool> navigator;
     in-out property<length> nav-width:162px;
+    in-out property<float> source-progress;
     in-out property<float> preview-progress;
     in-out property<float> wheel-start;
     in-out property<int> select-tick;
@@ -1024,8 +1025,12 @@ export component Desktop inherits Window {
                                 property<float> extent:max(0,(self.content-height - self.visible-height)/1px);
                                 // macOS wheel events can report scrolled before the viewport moves.
                                 changed content-y=>{if Math.abs(self.progress - root.scroll-ratio) * self.extent>0.5 {root.scroll-ratio=self.progress;}}
-                                changed sync-target => {self.content-y=-self.sync-target * self.extent * 1px;}
-                                property<float> sync-target:root.scroll-ratio;
+                                // Reapply the restored fraction when the window finishes sizing.
+                                // The source can wrap again even if the fraction has not changed.
+                                changed sync-target => {if Math.abs(self.content-y - self.sync-target)>0.5px {self.content-y=self.sync-target;}}
+                                property<length> sync-target:-root.scroll-ratio * self.extent * 1px;
+                                property<float> measured: self.progress;
+                                changed measured=>{root.source-progress=self.measured;}
                                 editor:=TextInput {
                                     x:source.gutter;y:0px;width:source.visible-width - source.gutter - 4px;
                                     height:max(source.visible-height,self.preferred-height);
