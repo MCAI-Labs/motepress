@@ -343,7 +343,12 @@ impl State {
         } else {
             format!("{greeting}，{name}").into()
         });
-        ui.set_pending(stories.iter().filter(|s| s.check == "等待验收").count() as i32);
+        ui.set_pending(
+            stories
+                .iter()
+                .filter(|s| catalog::is_pending_check(&s.check))
+                .count() as i32,
+        );
         ui.set_local_count(
             stories
                 .iter()

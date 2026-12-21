@@ -85,6 +85,11 @@ pub struct Entry {
     pub review: bool,
     pub booking: &'static str,
 }
+/// A valid next run may be the first check, a retry, or already due.
+pub fn is_pending_check(status: &str) -> bool {
+    matches!(status, "等待验收" | "等待复查" | "已到检查时间")
+}
+
 pub struct Catalog {
     pub rows: Vec<Entry>,
     pub invalid: usize,
@@ -288,6 +293,9 @@ pub fn entry(root: &Path, library: &Path, id: String, now: &str) -> Result<Entry
     let mut next = String::new();
     let mut attempts = 0;
     let mut checked = String::new();
+    if !p.at.is_empty() {
+        check = "未注册验收".into();
+    }
     let mut state = if p.at.is_empty() {
         "未排期"
     } else if p.at.as_str() > now {
@@ -306,7 +314,7 @@ pub fn entry(root: &Path, library: &Path, id: String, now: &str) -> Result<Entry
         } else {
             if !done {
                 next = clock(job["next"].as_i64().context("missing next")?);
-                ensure!(next.len() == 16, "invalid time");
+                ensure!(next.len() == 16 && next >= p.at, "invalid time");
                 check = if next.as_str() <= now {
                     "已到检查时间"
                 } else if attempts == 0 {
@@ -322,10 +330,11 @@ pub fn entry(root: &Path, library: &Path, id: String, now: &str) -> Result<Entry
                     review = true;
                 }
                 Ok(Some(r))
-                    if r["checked_at"]
-                        .as_i64()
-                        .map(clock)
-                        .is_some_and(|s| s >= p.at && s.as_str() <= now) =>
+                    if r["plan"] == raw
+                        && r["checked_at"]
+                            .as_i64()
+                            .map(clock)
+                            .is_some_and(|s| s >= p.at && s.as_str() <= now) =>
                 {
                     checked = clock(r["checked_at"].as_i64().context("missing timestamp")?);
                     if r["page"]["identity"] == true {
@@ -357,6 +366,9 @@ pub fn entry(root: &Path, library: &Path, id: String, now: &str) -> Result<Entry
     }
     if mismatch {
         check = "原稿信息不一致".into();
+    }
+    if !is_pending_check(&check) {
+        next.clear();
     }
     let source = url::Url::parse(&p.source)
         .ok()

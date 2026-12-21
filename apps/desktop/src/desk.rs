@@ -214,7 +214,7 @@ pub fn filter(ui: &Desktop) {
                     "已排期" => s.state == "已排期",
                     "未排期" => s.at.is_empty(),
                     "待核查" => s.review || s.state == "待核实",
-                    "等待验收" => s.check == "等待验收",
+                    "等待验收" => catalog::is_pending_check(&s.check),
                     _ => true,
                 }
         })
