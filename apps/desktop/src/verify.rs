@@ -708,18 +708,28 @@ fn enhanced(ui: &Desktop, out: &Path, phase: &mut i32, n: usize) -> Result<bool>
                 ui.get_blocks().iter().any(|b| b.kind == 6),
                 "no table header"
             );
-            type_key(ui, "(");
-            *phase = 20;
+            // Software snapshot encoding can overrun the poll interval on debug
+            // builds. Dispatch from a fresh tick and let queued input run first.
+            *phase = 18;
             return Ok(false);
         }
-        20 => {
-            ensure!(ui.get_markdown().contains("()"), "pair was not completed");
+        18 => {
+            type_key(ui, "(");
+            *phase = 19;
+            return Ok(false);
+        }
+        19..=23 => {
+            if !ui.get_markdown().contains("()") {
+                ensure!(*phase < 23, "pair was not completed after queued input");
+                *phase += 1;
+                return Ok(false);
+            }
             type_key(ui, "文");
             ensure!(ui.get_markdown().contains("(文)"), "caret outside pair");
-            *phase = 21;
+            *phase = 24;
             return Ok(false);
         }
-        21 => {
+        24 => {
             *phase = 2;
             ui.set_page(5);
             for op in [3, 1, 2, 0] {
