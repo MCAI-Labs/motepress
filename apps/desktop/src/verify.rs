@@ -86,7 +86,9 @@ fn step(ui: &Desktop, out: &Path, n: usize) -> Result<bool> {
         if !ui.get_warning().contains("日报读取异常") {
             return Ok(false);
         }
-        ui.set_report_error(false);
+        ensure!(ui.get_report_error(), "missing read failure");
+        fs::remove_file(out.join("drafts/analytics/history.json"))?;
+        ui.invoke_refresh();
         let reopened = Document::open(out, &out.join("drafts"), "AI-002-TEST", "", false)?;
         ensure!(
             reopened.draft.theme == 3
@@ -235,7 +237,11 @@ fn step(ui: &Desktop, out: &Path, n: usize) -> Result<bool> {
                     "delay ignored"
                 );
                 ui.set_alerts(false);
-                ui.set_report_error(true);
+                // Exercise the actual reader. A transient UI flag can be cleared by live refresh.
+                let history = out.join("drafts/analytics");
+                fs::create_dir_all(&history)?;
+                fs::File::create_new(history.join("history.json"))?.write_all(b"{")?;
+                ui.invoke_refresh();
                 return Ok(false);
             };
             match (n - 5) % 9 {
@@ -511,6 +517,9 @@ fn enhanced(ui: &Desktop, out: &Path, phase: &mut i32, n: usize) -> Result<bool>
     let dir = out.join("drafts");
     match *phase {
         1 => {
+            if ui.get_report_error() {
+                return Ok(false);
+            }
             ui.set_markdown("## 示例标题\n\n> 示例引用\n\n```rust\nlet speed = 1;\n```".into());
             ui.invoke_edit();
             ensure!(ui.invoke_flush(), "editor save");
@@ -559,7 +568,14 @@ fn enhanced(ui: &Desktop, out: &Path, phase: &mut i32, n: usize) -> Result<bool>
                 folder.join("history.json"),
                 r#"{"sample":{"title":"示例文章","samples":{"0":{"reading":1,"all":false},"172800":{"reading":3,"all":false}}}}"#,
             )?;
-            daily::read(ui, &dir, "1970-01-03", |_, _, _| Ok(()))?;
+            let now = ui.get_now();
+            daily::read(ui, &dir, &now[..10], |_, _, _| Ok(()))?;
+            let fixture = ui
+                .get_reports()
+                .iter()
+                .position(|r| r.day == "1970-01-03")
+                .context("fixture date missing")?;
+            ui.set_day_index(fixture as i32);
             ui.set_page(15);
             ui.invoke_period("1970-01-03".into(), 7);
         }
