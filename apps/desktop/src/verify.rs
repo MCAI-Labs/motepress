@@ -499,6 +499,10 @@ pub fn snapshot(ui: &Desktop, out: PathBuf) -> Result<()> {
             if !ui.get_official_text().is_empty() {
                 ui.set_page(17);
                 let _ = capture(&ui, &target, "official");
+                ui.set_page(4);
+                let _ = capture(&ui, &target, "overview");
+                ui.set_page(18);
+                let _ = capture(&ui, &target, "account");
             }
         }
         let _ = slint::quit_event_loop();

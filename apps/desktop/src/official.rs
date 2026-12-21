@@ -5,7 +5,7 @@ use rusqlite::{Connection, params};
 use serde_json::Value;
 use time::{Date, Duration};
 
-fn yesterday() -> Date {
+pub(super) fn yesterday() -> Date {
     (time::OffsetDateTime::now_utc() + Duration::hours(8)).date() - Duration::DAY
 }
 fn dir(base: &Path) -> Result<PathBuf> {
@@ -22,6 +22,7 @@ fn db(base: &Path) -> Result<Connection> {
     let p = dir(base)?;
     let c = Connection::open(catalog::file(&p, "stats.sqlite3")?)?;
     c.execute_batch("PRAGMA trusted_schema=OFF;
+ CREATE TABLE IF NOT EXISTS failures(day TEXT,kind TEXT,reason TEXT,PRIMARY KEY(day,kind));
  CREATE TABLE IF NOT EXISTS binding(id INTEGER PRIMARY KEY CHECK(id=1),account TEXT,app TEXT);
  CREATE TABLE IF NOT EXISTS metrics(day TEXT,kind TEXT,data TEXT,PRIMARY KEY(day,kind));
  CREATE TABLE IF NOT EXISTS legacy(article TEXT,stamp INTEGER,point TEXT,PRIMARY KEY(article,stamp));")?;
@@ -87,6 +88,103 @@ fn save(c: &Connection, date: Date, kind: &str, v: Value) -> Result<()> {
     )?;
     Ok(())
 }
+fn first_day(c: &Connection, end: Date, days: i64) -> Result<String> {
+    let oldest: Option<String> = c.query_row(
+        "SELECT min(day) FROM (SELECT day FROM metrics UNION ALL SELECT day FROM failures)",
+        [],
+        |r| r.get(0),
+    )?;
+    let start = (end - Duration::days(days - 1)).to_string();
+    Ok(oldest.map_or(start.clone(), |v| v.min(start)))
+}
+fn missing(c: &Connection, day: &str, kind: &str) -> Result<bool> {
+    Ok(c.query_row("SELECT NOT EXISTS(SELECT 1 FROM metrics WHERE day=?1 AND kind=?2) OR EXISTS(SELECT 1 FROM failures WHERE day=?1 AND kind=?2)",params![day,kind],|r|r.get(0))?)
+}
+pub(super) fn binding(base: &Path) -> Result<Option<String>> {
+    use rusqlite::OptionalExtension;
+    let p = catalog::file(base, "analytics/official/stats.sqlite3")?;
+    if !p.is_file() {
+        return Ok(None);
+    }
+    let c = Connection::open_with_flags(p, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    Ok(c.query_row("SELECT account FROM binding", [], |r| r.get(0))
+        .optional()?)
+}
+pub(super) fn inspect(base: &Path, optimize: bool) -> Result<String> {
+    let path = catalog::file(base, "analytics/official/stats.sqlite3")?;
+    ensure!(path.is_file(), "请先同步官方统计");
+    let c = Connection::open_with_flags(
+        path,
+        if optimize {
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE
+        } else {
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
+        },
+    )?;
+    let check: String = c.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
+    ensure!(check == "ok", "数据库完整性异常，请先备份");
+    if optimize {
+        c.execute_batch("PRAGMA optimize;")?;
+    }
+    let has_failures: bool = c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='failures')",
+        [],
+        |r| r.get(0),
+    )?;
+    let end = yesterday();
+    let mut out = String::from(if optimize {
+        "SQLite 完整性正常 · 优化已执行"
+    } else {
+        "SQLite 完整性正常"
+    });
+    let first = if has_failures {
+        first_day(&c, end, 1)?
+    } else {
+        c.query_row(
+            "SELECT coalesce(min(day),?1) FROM metrics",
+            [end.to_string()],
+            |r| r.get(0),
+        )?
+    };
+    for k in SERIES {
+        let mut gaps = vec![];
+        for n in 0..30 {
+            let date = (end - Duration::days(n)).to_string();
+            if date < first {
+                break;
+            }
+            if !c.query_row(
+                "SELECT EXISTS(SELECT 1 FROM metrics WHERE day=? AND kind=?)",
+                params![date, k],
+                |r| r.get::<_, bool>(0),
+            )? {
+                gaps.push(date);
+            }
+        }
+        out.push_str(&format!(
+            "\n{k}   ·   {}",
+            if gaps.is_empty() {
+                "无缺日".into()
+            } else {
+                format!("缺 {} 天   {}", gaps.len(), gaps.join("、"))
+            }
+        ));
+    }
+    if has_failures {
+        let mut q = c.prepare("SELECT day,kind,reason FROM failures ORDER BY day DESC,kind")?;
+        for row in q.query_map([], |r| {
+            Ok(format!(
+                "\n{}  {}  {}",
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?
+            ))
+        })? {
+            out.push_str(&row?);
+        }
+    }
+    Ok(out)
+}
 fn collect(
     c: &Connection,
     end: Date,
@@ -94,12 +192,29 @@ fn collect(
     mut fetch: impl FnMut(&str, &str) -> Result<Value>,
 ) -> Result<()> {
     let mut errors = vec![];
-    // Refresh known publication dates while their cumulative metrics can still change.
+    let mut budget = 18;
+    let first = first_day(c, end, days)?;
+    c.execute(
+        "DELETE FROM failures WHERE day<?",
+        [(end - Duration::days(29)).to_string()],
+    )?;
     for n in 0..30 {
         let date = end - Duration::days(n);
+        let day = date.to_string();
         for kind in SERIES {
-            let day = date.to_string();
-            if n>=days && (kind!="getarticletotaldetail" || !c.query_row("SELECT EXISTS(SELECT 1 FROM metrics WHERE day=? AND kind=? AND data!='[]')",params![day,kind],|r|r.get::<_,bool>(0))?) {continue;}
+            if n >= days {
+                let refresh = kind == "getarticletotaldetail" && c.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM metrics WHERE day=? AND kind=? AND data!='[]')",
+                    params![day,kind],
+                    |r|r.get::<_,bool>(0)
+                )?;
+                if !refresh {
+                    if day < first || budget == 0 || !missing(c, &day, kind)? {
+                        continue;
+                    }
+                    budget -= 1;
+                }
+            }
             let result = fetch(kind, &day).and_then(|v| {
                 if v["is_delay"].as_bool() == Some(true) {
                     std::thread::sleep(std::time::Duration::from_secs(5));
@@ -109,7 +224,29 @@ fn collect(
                 }
             });
             if let Err(e) = result {
+                c.execute(
+                    "INSERT OR REPLACE INTO failures VALUES(?,?,?)",
+                    params![day, kind, e.to_string()],
+                )?;
                 errors.push(format!("{day} {kind} {e}"));
+            } else {
+                c.execute(
+                    "DELETE FROM failures WHERE day=? AND kind=?",
+                    params![day, kind],
+                )?;
+            }
+        }
+    }
+    if budget == 0 {
+        for n in days..30 {
+            let d = (end - Duration::days(n)).to_string();
+            if d < first {
+                break;
+            }
+            for k in SERIES {
+                if missing(c, &d, k)? && errors.is_empty() {
+                    anyhow::bail!("历史缺口尚未补齐，下次同步继续 · {d} {k}");
+                }
             }
         }
     }
@@ -131,14 +268,17 @@ pub fn sync(base: &Path, account: Option<&str>, days: i64) -> Result<()> {
         .open(catalog::file(&p, "sync.lock")?)?;
     f.try_lock().context("同步进行中")?;
     let mut c = db(base)?;
-    let alias = match account {
-        Some(a) => a.to_owned(),
-        None => c
-            .query_row("SELECT account FROM binding", [], |r| r.get(0))
-            .context("请先用 --stats-account 绑定统计账号")?,
-    };
     let end = yesterday();
     let result = (|| -> Result<()> {
+        let alias = match account {
+            Some(a) => a.to_owned(),
+            None => c
+                .query_row("SELECT account FROM binding", [], |r| r.get(0))
+                .context("请先用 --stats-account 绑定统计账号")?,
+        };
+        if let Some(cfg) = account::load(base, None)? {
+            ensure!(cfg.account == alias, "与本库微信草稿账号不一致");
+        }
         let (api, app) = Statistics::connect(&alias)?;
         bind(&mut c, base, &alias, &app)?;
         let result = collect(&c, end, days, |k, d| api.day(k, d));
@@ -161,7 +301,7 @@ pub fn sync(base: &Path, account: Option<&str>, days: i64) -> Result<()> {
     )?;
     result
 }
-fn num(v: &Value) -> String {
+pub(super) fn num(v: &Value) -> String {
     v.as_u64().map_or("—".into(), |n| n.to_string())
 }
 fn clean(s: &str) -> String {
@@ -483,7 +623,7 @@ pub fn connect(ui: &Desktop, base: PathBuf) {
             view(&ui, &base);
             return;
         }
-        if ui.get_sync_busy() {
+        if ui.get_sync_busy() || ui.get_working() {
             return;
         }
         let account = ui.get_stats_alias().to_string();
@@ -500,6 +640,12 @@ pub fn connect(ui: &Desktop, base: PathBuf) {
             );
             let _ = weak.upgrade_in_event_loop(move |ui| {
                 ui.set_sync_busy(false);
+                if let Ok(Some(alias)) = binding(&path) {
+                    ui.set_bound_alias(alias.as_str().into());
+                    if ui.get_account_alias().is_empty() {
+                        ui.set_account_alias(alias.into());
+                    }
+                }
                 ui.set_sync_note(match result {
                     Ok(_) => "已导出至副本目录 analytics/official".into(),
                     Err(e) => e.to_string().into(),
@@ -516,6 +662,56 @@ mod tests {
     use serde_json::json;
     use time::macros::date;
 
+    #[test]
+    fn bounded_repair_continues_next_run() -> Result<()> {
+        let t = tempfile::tempdir()?;
+        let c = db(t.path())?;
+        let d = yesterday();
+        save(&c, d - Duration::days(5), SERIES[0], json!({"list":[]}))?;
+        let mut calls = 0;
+        let r = collect(&c, d, 1, |_, _| {
+            calls += 1;
+            Ok(json!({"list":[]}))
+        });
+        assert!(r.unwrap_err().to_string().contains("下次同步"));
+        assert_eq!(calls, 24);
+        collect(&c, d, 1, |_, _| Ok(json!({"list":[]})))?;
+        assert_eq!(
+            c.query_row("SELECT count(*) FROM metrics", [], |r| r.get::<_, i64>(0))?,
+            36
+        );
+        Ok(())
+    }
+    #[test]
+    fn gap_repair_and_failure_recovery() -> Result<()> {
+        let t = tempfile::tempdir()?;
+        let c = db(t.path())?;
+        let end = yesterday();
+        let empty = || json!({"list":[]});
+        collect(&c, end, 5, |_, _| Ok(empty()))?;
+        let day = (end - Duration::days(4)).to_string();
+        c.execute(
+            "DELETE FROM metrics WHERE day=? AND kind='getarticleshare'",
+            [&day],
+        )?;
+        let mut calls = 0;
+        assert!(
+            collect(&c, end, 1, |_, d| {
+                calls += 1;
+                if d == day {
+                    anyhow::bail!("offline")
+                }
+                Ok(empty())
+            })
+            .is_err()
+        );
+        assert_eq!(calls, 7);
+        assert!(inspect(t.path(), false)?.contains("offline"));
+        collect(&c, end, 1, |_, _| Ok(empty()))?;
+        assert!(!missing(&c, &day, "getarticleshare")?);
+        assert!(!inspect(t.path(), true)?.contains("offline"));
+        Ok(())
+    }
     #[test]
     fn migration_binding_and_exclusive_writer() -> Result<()> {
         let temp = tempfile::tempdir()?;

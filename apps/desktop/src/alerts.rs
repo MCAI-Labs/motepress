@@ -76,11 +76,12 @@ pub fn watch(ui: &Desktop, interactive: bool) -> slint::Timer {
                 state,
                 ui.get_report_error(),
                 ui.get_save_failed(),
+                ui.get_collection_failed(),
             );
             if previous != Some(settings)
                 || last.is_none_or(|t| t.elapsed() >= Duration::from_secs(30))
             {
-                if previous.is_some_and(|(_, was, _, _, _)| !was && native) {
+                if previous.is_some_and(|(_, was, _, _, _, _)| !was && native) {
                     monitor.previous.clear();
                 }
                 previous = Some(settings);

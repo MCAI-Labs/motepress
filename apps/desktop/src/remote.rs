@@ -1,10 +1,10 @@
 use super::*;
 use motepress_wechat::{Byline, Plan, desktop};
-#[derive(serde::Deserialize, Clone)]
+#[derive(serde::Deserialize, serde::Serialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
-    account: String,
-    witness: String,
+    pub(super) account: String,
+    pub(super) witness: String,
     pub(super) receipts: PathBuf,
 }
 pub fn allowed(state: &State, id: &str, d: &desk::Draft) -> Result<()> {
@@ -57,6 +57,7 @@ fn prepare(
         !cfg.account.trim().is_empty() && !cfg.witness.trim().is_empty(),
         "缺少账号或核验标题"
     );
+    account::validate(&cfg, &state.drafts, &state.workspace, &state.library)?;
     if op == 1 {
         return Ok(Box::new(move || {
             Ok((

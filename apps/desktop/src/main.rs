@@ -10,6 +10,7 @@ use std::{
     path::{Path, PathBuf},
     rc::Rc,
 };
+mod account;
 mod alerts;
 mod assets;
 mod autosave;
@@ -36,6 +37,9 @@ slint::include_modules!();
 #[derive(Parser)]
 #[command(version)]
 struct Args {
+    /// Check yesterday's six official APIs for this directory's bound account.
+    #[arg(long,requires="drafts",conflicts_with_all=["collect_daily","verify_ui","snapshot_checks","profile","library","workspace"])]
+    probe_stats: bool,
     /// One read-only metrics pass without creating a desktop window.
     #[arg(long, requires_all=["workspace","drafts"], conflicts_with_all=["profile","library","verify_ui","snapshot_checks"])]
     collect_daily: bool,
@@ -169,7 +173,7 @@ impl State {
             stories.push(Story {
                 group: Default::default(),
                 labels: Default::default(),
-                counters: self.feed.label(&key, &row.checked, &row.delivery).into(),
+                counters: self.feed.label(&title, &row.at).into(),
                 checked: row.checked.into(),
                 link_key: key.into(),
                 can_recheck,
@@ -361,6 +365,7 @@ fn connect(ui: &Desktop, state: State) -> slint::Timer {
     official::connect(ui, state.drafts.clone());
     daily::connect(ui, state.drafts.clone());
     let state = Rc::new(RefCell::new(state));
+    account::connect(ui, state.clone());
     maintenance::connect(ui, state.clone());
     organize::connect(ui, state.clone());
     panels::connect(ui, state.clone());
@@ -516,6 +521,12 @@ fn protected_outputs() -> Result<()> {
 
 fn main() -> Result<()> {
     let args = Args::parse();
+    if args.probe_stats {
+        let drafts = args.drafts.context("missing output")?.canonicalize()?;
+        let alias = official::binding(&drafts)?.context("尚未绑定统计账号")?;
+        println!("{}", account::probe(&alias)?);
+        return Ok(());
+    }
     if args.collect_daily {
         let root = args
             .workspace
@@ -601,6 +612,9 @@ fn main() -> Result<()> {
             docs.insert(id.to_string(), doc);
         }
     }
+    if args.verify_ui.is_none() && args.snapshot_checks.is_none() {
+        remote = account::load(&drafts, remote)?;
+    }
     let mut state = State {
         feed,
         remote,
@@ -632,6 +646,8 @@ fn main() -> Result<()> {
         fs::create_dir(&dest)?;
         if catalog::file(&state.drafts, "analytics/official/stats.sqlite3")?.is_file() {
             official::view(&ui, &state.drafts);
+            ui.set_bound_alias(official::binding(&state.drafts)?.unwrap_or_default().into());
+            ui.set_account_note(official::inspect(&state.drafts, false)?.into());
         }
         return verify::snapshot(&ui, dest);
     }

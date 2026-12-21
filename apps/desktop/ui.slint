@@ -95,6 +95,13 @@ export component Desktop inherits Window {
     callback media-action(int);
     callback history-action(int,string);
     callback wechat(int);
+    callback account-task(int);
+    in-out property<string> account-alias;
+    in-out property<string> witness;
+    in-out property<string> receipt-dir;
+    in property<string> account-note;
+    in property<string> active-alias;
+    in property<string> bound-alias;
     callback operate(int);
     in property<string> greeting;
     in property<int> pending;
@@ -197,6 +204,7 @@ export component Desktop inherits Window {
     in property<bool> report-error;
     in-out property<int> day-index:0;
     in property<[int]> published;
+    in property<string> home-stats;
     in-out property<string> feed-status:"本地报告";
     in property<[int]> upcoming;
     in property<[int]> today;
@@ -255,7 +263,8 @@ export component Desktop inherits Window {
             padding:22px;spacing:12px;
             HorizontalLayout {
                 height:46px;spacing:14px;
-                Label {text:root.page==16?"服务与备份":root.page==17?"运营分析":root.page==15?"历史快照":root.page==4?root.greeting:root.page==13?"GitHub   /   教程":root.page==14?"Zola   /   技术网站":root.page==12?"排期与验收交接":root.page==9?"素材库与封面":root.page==10?"版本历史":root.page==11?"微信公众号":root.page==8?"模板中心":root.page==5?"文章库":root.page==6?"本地新稿":root.page==7?"系统设置":root.page==0?"发布日历":root.page==2?"任务中心 · 自动验收":root.page==3?"关于 MotePress":root.headline;font-size:25px;font-weight:800;}
+                Label {text:root.page==18?"公众号账号与诊断":root.page==16?"服务与备份":root.page==17?"运营分析":root.page==15?"历史快照":root.page==4?root.greeting:root.page==13?"GitHub   /   教程":root.page==14?"Zola   /   技术网站":root.page==12?"排期与验收交接":root.page==9?"素材库与封面":root.page==10?"版本历史":root.page==11?"微信公众号":root.page==8?"模板中心":root.page==5?"文章库":root.page==6?"本地新稿":root.page==7?"系统设置":root.page==0?"发布日历":root.page==2?"任务中心 · 自动验收":root.page==3?"关于 MotePress":root.headline;font-size:25px;font-weight:800;}
+                if root.page==7 || root.page==11 || root.page==16 || root.page==17: Action {caption:"账号与诊断";width:116px;tap=>{root.page=18;}}
                 if root.page==4: Action {caption:root.report-error?"日报异常":"运营分析  ›";width:116px;tap=>{root.page=17;root.official(root.official-days);}}
                 if root.page==1: Action {caption:"写作工具";width:94px;active:root.tools;tap=>{root.tools=!root.tools;if !root.tools {root.syntax=false;}}}
  if root.page==1: Action {caption:root.writing?"退出专注":"专注";width:94px;tap=>{root.writing=!root.writing;}}
@@ -600,7 +609,7 @@ export component Desktop inherits Window {
                     VerticalLayout {padding:16px;spacing:5px;
                         HorizontalLayout {height:26px;
                             Label {text:"已发布文章";font-size:19px;font-weight:700;}
-                            Note {text:root.feed-status+"    /    通知不代表实际送达";horizontal-alignment:right;horizontal-stretch:1;}
+                            Note {text:root.home-stats;horizontal-alignment:right;horizontal-stretch:1;}
                         }
                         ScrollView {horizontal-scrollbar-policy:always-off;
                             VerticalLayout {width:parent.visible-width;alignment:start;
@@ -711,6 +720,32 @@ export component Desktop inherits Window {
                         Action {caption:"返回文章库";width:130px;tap=>{root.page=5;}}
                     }
                 }
+            }
+            if root.page==18:VerticalLayout {spacing:12px;
+                Card {height:282px;VerticalLayout {padding:18px;spacing:10px;
+                    Label {text:"微信草稿    /    "+(root.online?"已配置 · "+root.active-alias:"离线演练");font-weight:700;}
+                    Note {text:"只填 macOS 钥匙串账号别名。不要输入 AppID、密钥或令牌。保存时只读核对草稿，线上写入仍需单独确认。";}
+                    HorizontalLayout {spacing:10px;
+                        LineEdit {width:200px;placeholder-text:"钥匙串账号别名";text<=>root.account-alias;enabled:!root.working;}
+                        LineEdit {placeholder-text:"同账号另一篇已知草稿的完整标题";text<=>root.witness;enabled:!root.working;}
+                    }
+                    LineEdit {placeholder-text:"已有独立回执目录的绝对路径";text<=>root.receipt-dir;enabled:!root.working;}
+                    HorizontalLayout {spacing:10px;
+                        Action {caption:"核验并启用草稿";active:true;tap=>{root.account-task(1);}}
+                        Action {caption:"停用在线草稿";tap=>{root.account-task(2);}}
+                        Action {caption:"返回公众号";tap=>{root.page=11;}}
+                    }
+                }}
+                Card {vertical-stretch:1;VerticalLayout {padding:18px;spacing:10px;
+                    Label {text:"官方统计    /    "+(root.bound-alias==""?"尚未绑定":root.bound-alias);font-weight:700;}
+                    HorizontalLayout {spacing:8px;
+                        Action {caption:"检测统计权限";tap=>{root.account-task(0);}}
+                        Action {caption:"检查数据库与缺日";tap=>{root.account-task(3);}}
+                        Action {caption:"优化数据库";tap=>{root.account-task(4);}}
+                        Action {caption:"运营分析";tap=>{root.page=17;root.official(root.official-days);}}
+                    }
+                    TextEdit {text:root.account-note;read-only:true;wrap:word-wrap;}
+                }}
             }
             if root.page == 7: Card {
                 VerticalLayout {
