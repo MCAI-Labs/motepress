@@ -56,6 +56,17 @@ fn capture(ui: &Desktop, root: &Path, tag: &str) -> Result<()> {
     )?;
     Ok(())
 }
+fn shortcut(ui: &Desktop, key: &str) {
+    use slint::platform::{Key, WindowEvent};
+    for text in [Key::Control.into(), slint::SharedString::from(key)] {
+        ui.window().dispatch_event(WindowEvent::KeyPressed { text });
+    }
+    for text in [slint::SharedString::from(key), Key::Control.into()] {
+        ui.window()
+            .dispatch_event(WindowEvent::KeyReleased { text });
+    }
+}
+
 fn step(ui: &Desktop, out: &Path, n: usize) -> Result<bool> {
     let stories = ui.get_stories();
     if ui.get_headline() == "测试新稿"
@@ -184,7 +195,7 @@ fn step(ui: &Desktop, out: &Path, n: usize) -> Result<bool> {
                 ui.set_alerts(true);
                 ui.invoke_operate(7);
             }
-            let i = (n - 5) / 9;
+            let i = (n - 5) / 12;
             let Some(s) = stories.row_data(i) else {
                 ensure!(n < 120, "automatic refresh timed out");
                 if ui.get_revision() == 0 {
@@ -244,7 +255,30 @@ fn step(ui: &Desktop, out: &Path, n: usize) -> Result<bool> {
                 ui.invoke_refresh();
                 return Ok(false);
             };
-            match (n - 5) % 9 {
+            let phase = (n - 5) % 12;
+            match phase {
+                1 => {
+                    shortcut(ui, "b");
+                    return Ok(false);
+                }
+                2 => {
+                    ensure!(
+                        ui.get_markdown().starts_with("**文字**"),
+                        "format shortcut failed"
+                    );
+                    shortcut(ui, "z");
+                    ensure!(!ui.get_markdown().starts_with("**文字**"), "undo failed");
+                    ui.set_scroll_ratio(0.55);
+                    return Ok(false);
+                }
+                3 => {
+                    capture(ui, out, &format!("scroll-{i}"))?;
+                    ui.set_scroll_ratio(0.);
+                    return Ok(false);
+                }
+                _ => {}
+            }
+            match phase.saturating_sub(3) {
                 0 => {
                     ensure!(s.local, "verification requires a local manuscript");
                     if !s.at.is_empty() {

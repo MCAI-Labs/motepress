@@ -91,7 +91,7 @@ pub fn connect(ui: &Desktop, state: Rc<RefCell<State>>) {
     ui.on_highlighted(|text| {
         let mut fence = false;
         model(
-            text.lines()
+            text.split('\n')
                 .map(|body| {
                     let t = body.trim_start();
                     let kind = if t.starts_with("```") || t.starts_with("~~~") {
@@ -101,7 +101,12 @@ pub fn connect(ui: &Desktop, state: Rc<RefCell<State>>) {
                         2
                     } else if t.starts_with('#') || t.starts_with("![") {
                         1
-                    } else if t.starts_with('>') || t.starts_with("- ") {
+                    } else if t.starts_with('>')
+                        || t.starts_with("- ")
+                        || t.starts_with("* ")
+                        || t.split_once(". ")
+                            .is_some_and(|(n, _)| n.parse::<usize>().is_ok())
+                    {
                         3
                     } else {
                         0

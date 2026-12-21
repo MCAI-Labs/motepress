@@ -1,5 +1,6 @@
 import { ComboBox, LineEdit, ScrollView, TextEdit, Palette, AboutSlint } from "std-widgets.slint";
 
+export struct Snippet {start:int,end:int,body:string}
 export struct Story {group:string,labels:string, link-key:string, checked:string, counters:string, can-recheck:bool, draft-title:string, next:string,channels:string,section:string, id:string, title:string, cover:image, at:string, check:string, details:string, state:string, local:bool, review:bool }
 export struct Figure { title:string, amount:string, delta:string }
 export struct StatsRow { title:string, detail:string, header:bool }
@@ -7,7 +8,7 @@ export struct ReadingBar { stamp:string, amount:string, ratio:float, source:stri
 export struct Trend { title:string, value:string, growth:string, notice:string, review:string, bars:[ReadingBar] }
 export struct Daily { day:string, summary:string, rows:[Trend] }
 export struct Day { label:string, iso:string, booked:bool, today:bool }
-export struct Block { body:string, kind:int, picture:image, ratio:float }
+export struct Block { rich:styled-text, body:string, kind:int, picture:image, ratio:float }
 
 global Colors {
     in-out property<bool> night;
@@ -79,7 +80,13 @@ export component Desktop inherits Window {
     in-out property<string> needle;
     in-out property<string> replacement;
     in property<[string]> insert-images;
-    in-out property<bool> syntax;
+    in-out property<bool> syntax:true;
+    in-out property<bool> numbers:true;
+    in-out property<bool> sync-scroll:true;
+    in-out property<float> scroll-ratio;
+    in-out property<bool> focus-search;
+    pure callback format-text(string,int,int,string)->Snippet;
+    pure callback line-at(string,int)->int;
     pure callback highlighted(string)->[Block];
     in-out property<string> lang:"rust";
 
@@ -263,7 +270,7 @@ export component Desktop inherits Window {
         }
       }
       HorizontalLayout {
-        Rectangle {
+        if !(root.page==1 && root.writing):Rectangle {
             width:200px;background:#102640;
             VerticalLayout {
                 padding:14px;spacing:2px;
@@ -286,7 +293,7 @@ export component Desktop inherits Window {
                 Label {text:root.page==18?"公众号账号与诊断":root.page==16?"服务与备份":root.page==17?"运营分析":root.page==15?"历史快照":root.page==4?root.greeting:root.page==13?"GitHub   /   教程":root.page==14?"Zola   /   技术网站":root.page==12?"排期与验收交接":root.page==9?"素材库与封面":root.page==10?"版本历史":root.page==11?"微信公众号":root.page==8?"模板中心":root.page==5?"文章库":root.page==6?"本地新稿":root.page==7?"系统设置":root.page==0?"发布日历":root.page==2?"后台任务中心":root.page==3?"关于 MotePress":root.headline;font-size:25px;font-weight:800;}
                 if root.page==7 || root.page==11 || root.page==16 || root.page==17: Action {caption:"账号与诊断";width:116px;tap=>{root.page=18;}}
                 if root.page==4: Action {caption:root.report-error?"日报异常":"运营分析  ›";width:116px;tap=>{root.page=17;root.official(root.official-days);}}
-                if root.page==1: Action {caption:"写作工具";width:94px;active:root.tools;tap=>{root.tools=!root.tools;if !root.tools {root.syntax=false;}}}
+                if root.page==1: Action {caption:"写作工具";width:94px;active:root.tools;tap=>{root.tools=!root.tools;}}
  if root.page==1: Action {caption:root.writing?"退出专注":"专注";width:94px;tap=>{root.writing=!root.writing;}}
  if root.page==1: Action {caption:"版本历史";width:108px;tap=>{root.page=10;}}
                 if root.page==11 || root.page==0: Action {caption:"排期交接";width:108px;tap=>{root.page=12;}}
@@ -860,7 +867,7 @@ export component Desktop inherits Window {
                 }
                 if root.tools:HorizontalLayout {height:42px;spacing:6px;
  ComboBox {width:150px;model:root.outline(root.markdown);selected(v)=>{if self.current-index>0 {editor.focus();root.offset=root.locate(root.markdown,self.current-index - 1);editor.set-selection-offsets(root.offset,root.offset);self.current-index=0;}}}
- LineEdit {text <=> root.needle;placeholder-text:"查找";edited(v)=>{root.offset=0;}}
+ LineEdit {property<bool> request:root.focus-search;init=>{if root.focus-search {self.focus();root.focus-search=false;}} changed request=>{if self.request {self.focus();root.focus-search=false;}}text <=> root.needle;placeholder-text:"查找";edited(v)=>{root.offset=0;}}
  Action {width:75px;caption:"下一处";tap=>{root.offset=root.find-text(root.markdown,root.needle,root.offset);if root.offset>=0 {editor.focus();editor.set-selection-offsets(root.offset,root.offset+root.bytes-len(root.needle));root.offset+=root.bytes-len(root.needle);}}}
  LineEdit {text <=> root.replacement;placeholder-text:"替换为";}
  Action {width:86px;caption:"全部替换";tap=>{if root.needle!="" && root.find-text(root.markdown,root.needle,0)>=0 {editor.focus();editor.set-selection-offsets(0,root.bytes-len(root.markdown));root.insert(root.replace-text(root.markdown,root.needle,root.replacement));root.offset=0;}}}
@@ -869,7 +876,7 @@ export component Desktop inherits Window {
  Action {width:60px;caption:"表格";tap=>{editor.focus();root.insert("\n| 项目 | 说明 |\n|---|---|\n| A | B |\n");}}
  }
  if root.tools && root.offset<0:Note {height:20px;text:"未找到匹配文字";}
- if root.fields: Card {
+ if root.fields && !root.writing: Card {
                     height:148px;
                     VerticalLayout {
                         padding:12px;spacing:6px;
@@ -897,55 +904,129 @@ export component Desktop inherits Window {
                         VerticalLayout {
                             padding:12px;spacing:8px;
                             HorizontalLayout {
-                                height:42px;
-                                for label[i] in ["H2","B","引用","链接","代码"]: Action {
-                                    caption:label;tap=>{editor.focus();root.insert(["## ","**加粗**","> ","[文字](https://)","    "][i]);}
+                                height:34px;spacing:2px;
+                                for label in ["H1","H2","H3","B","I","引用","列表","编号","链接","行内"]: Action {
+                                    height:34px;caption:label;tap=>{editor.apply-format(label);}
                                 }
-                                Action {caption:"撤销";tap=>{editor.focus();editor.undo();}}
-                                Action {caption:"重做";tap=>{editor.focus();editor.redo();}}
+                                Action {height:34px;caption:"图片";active:root.tools;tap=>{root.tools=!root.tools;}}
+                                Action {height:34px;caption:"撤销";tap=>{editor.focus();editor.undo();}}
+                                Action {height:34px;caption:"重做";tap=>{editor.focus();editor.redo();}}
                             }
-                            if root.tools:HorizontalLayout {height:42px;spacing:6px;
- ComboBox {model:root.insert-images;selected(v)=>{if self.current-index>0 {editor.focus();root.insert("\n\n![]("+v+")\n");self.current-index=0;}}}
- Action {caption:"语法着色";width:96px;active:root.syntax;tap=>{root.syntax=!root.syntax;root.writing=false;}}
- }
-                            editor:=TextEdit {
-                                init => {self.focus();}
-                                property<string> article-id:root.stories[root.current].id;
-                                changed article-id => {self.set-selection-offsets(0,0);self.content-y=0px;self.focus();}
-                                text <=> root.markdown;font-size:16px;wrap:word-wrap;
-                                key-pressed(event)=>{
-                                    if event.modifiers.control && event.text=="s" { root.edit(); root.flush(); return accept; }
-                                    if event.modifiers.control && event.text=="b" { root.insert("**加粗**"); return accept; }
-                                    return reject;
+                            if root.tools:HorizontalLayout {height:37px;spacing:6px;
+                                ComboBox {model:root.insert-images;selected(v)=>{if self.current-index>0 {editor.focus();root.insert("\n\n![]("+v+")\n");self.current-index=0;}}}
+                                Action {height:35px;caption:"行号";width:62px;active:root.numbers;tap=>{root.numbers=!root.numbers;}}
+                                Action {height:35px;caption:"着色";width:62px;active:root.syntax;tap=>{root.syntax=!root.syntax;}}
+                            }
+                            source:=ScrollView {
+                                vertical-stretch:1;horizontal-scrollbar-policy:always-off;
+                                content-width:self.visible-width;
+                                content-height:max(self.visible-height,editor.preferred-height + 24px);
+                                // Measure a scaled line once to avoid accumulating fractional line heights.
+                                measure:=Text {visible:false;text:"M";font-size:16px;line-height-factor:256;}
+                                property<float> leading:22px * 256 / max(1px,measure.preferred-height);
+                                property<length> gutter:root.numbers ? 46px : 4px;
+
+                                property<float> progress:max(0,min(1,-self.content-y / max(1px,self.content-height - self.visible-height)));
+                                changed progress => { if root.sync-scroll {root.scroll-ratio=self.progress;} }
+                                changed sync-target => {if root.sync-scroll {self.content-y=-self.sync-target * max(0px,self.content-height - self.visible-height);}}
+                                property<float> sync-target:root.scroll-ratio;
+                                editor:=TextInput {
+                                    x:source.gutter;y:0px;width:source.visible-width - source.gutter - 4px;
+                                    height:max(source.visible-height,self.preferred-height);
+                                    vertical-alignment:top;single-line:false;page-height:source.visible-height;
+                                    selection-background-color:#376cad;selection-foreground-color:white;
+                                    color:Colors.ink;
+                                    init => {self.focus();}
+                                    property<string> article-id:root.stories[root.current].id;
+                                    changed article-id => {self.pending-style="";self.set-selection-offsets(0,0);source.content-y=0px;root.scroll-ratio=0;self.focus();}
+                                    text <=> root.markdown;font-size:16px;wrap:word-wrap;line-height-factor:source.leading;
+                                    property<int> line:root.line-at(self.text,self.cursor-position-byte-offset);
+                                    function apply-format(style:string) {
+                                        self.focus();
+                                        let change=root.format-text(self.text,self.anchor-position-byte-offset,self.cursor-position-byte-offset,style);
+                                        self.set-selection-offsets(change.start,change.end);
+                                        root.insert(change.body);
+                                    }
+                                    cursor-position-changed(pos)=>{
+                                        if pos.y+source.content-y<0px {source.content-y=-pos.y;}
+                                        if pos.y+source.content-y+24px>source.visible-height {source.content-y=min(0px,source.visible-height - pos.y - 24px);}
+                                    }
+                                    // The text input rejects synthetic text while Command/Control is down.
+                                    property<string> pending-style;
+                                    changed has-focus=>{if !self.has-focus {self.pending-style="";}}
+                                    key-released(event)=>{
+                                        if self.pending-style!="" && !event.modifiers.control {
+                                            let style=self.pending-style;
+                                            self.pending-style="";
+                                            self.apply-format(style);
+                                            return accept;
+                                        }
+                                        return reject;
+                                    }
+                                    key-pressed(event)=>{
+                                        if event.modifiers.control {
+                                            if event.text=="s" {root.edit();root.flush();return accept;}
+                                            if event.text=="b" {self.pending-style="B";return accept;}
+                                            if event.text=="i" {self.pending-style="I";return accept;}
+                                            if event.text=="k" {self.pending-style="链接";return accept;}
+                                            if event.text=="1" {self.pending-style="H1";return accept;}
+                                            if event.text=="2" {self.pending-style="H2";return accept;}
+                                            if event.text=="3" {self.pending-style="H3";return accept;}
+                                            if event.text=="f" {root.tools=true;root.focus-search=true;return accept;}
+                                            if event.text=="." {root.writing=!root.writing;return accept;}
+                                        }
+                                        if event.text==Key.Escape && root.writing {root.writing=false;return accept;}
+                                        return reject;
+                                    }
+                                    edited=>{root.edit();}
                                 }
-                                edited(value)=>{root.edit();}
+                                VerticalLayout {
+                                    width:source.visible-width;alignment:start;y:0px;x:0px;
+                                    for line[i] in root.highlighted(root.markdown):Rectangle {
+                                        height:max(1,round(paint.preferred-height / 22px)) * 22px;
+                                        property<color> tint:line.kind==1?Colors.accent:line.kind==2?(root.dark?#83d4fe:#16659c):line.kind==3?(root.dark?#64dec7:#007668):Colors.ink;
+                                        if root.numbers:Text {x:0px;y:0px;text:i+1;width:34px;font-size:12px;color:i+1==editor.line?Colors.accent:Colors.quiet;horizontal-alignment:right;vertical-alignment:top;}
+                                        mask:=Rectangle {property<color> foreground:parent.tint;
+                                            x:editor.x;width:editor.width;
+                                            visible:root.syntax && line.kind!=0 && i+1!=editor.line && !editor.has-selection && editor.preedit-text=="";
+                                            background:Colors.surface;
+                                            paint:=Text {line-height-factor:source.leading;width:parent.width;text:line.body==""?" ":line.body;wrap:word-wrap;font-size:16px;color:mask.foreground;vertical-alignment:top;}
+                                        }
+                                    }
+                                }
                             }
-                            Note {text:root.stats;height:20px;}
+                            HorizontalLayout {height:24px;spacing:6px;
+                                Note {text:"行 "+editor.line+"    ·    "+root.stats;}
+                                if !root.writing:Action {width:86px;height:24px;caption:"同步滚动";active:root.sync-scroll;tap=>{root.sync-scroll=!root.sync-scroll;if root.sync-scroll {root.scroll-ratio=source.progress;}}}
+                            }
                         }
                     }
-                    if !root.writing && root.syntax:Card {width:root.phone-width*1px;VerticalLayout {padding:12px;spacing:8px;
- Label {text:"Markdown 语法  ·  源码对照";height:28px;font-weight:700;}
- ScrollView {horizontal-scrollbar-policy:always-off;VerticalLayout {alignment:start;width:parent.visible-width;
- for line in root.highlighted(root.markdown):Text {text:line.body;wrap:word-wrap;font-size:14px;min-height:22px;color:line.kind==1?Colors.accent:line.kind==2?(root.dark?#83d4fe:#16659c):line.kind==3?Colors.quiet:Colors.ink;}
- }}
- }}
- if !root.writing && !root.syntax: Card {
+                    if !root.writing: device:=Card {
                         width:root.phone-width * 1px + 12px;
+                        property<color> accent:root.phone-dark ? #ffb996 : [#b7470d,#a04b32,#65e7ae,#09786f,#843708][root.theme];
+                        property<color> ink:root.phone-dark || root.theme==2 ? #f0f3fa : [#102b4c,#513a2b,#e7f1ff,#163b3b,#17191f][root.theme];
                         background:root.phone-dark ? #17202c : [#ffffff,#fffaf1,#0c1827,#ffffff,#fffef9][root.theme];
                         VerticalLayout {
                             padding:6px;spacing:4px;
                             Label {text:"实时预览   /   "+["蓝橙实验室","纸上来信","终端夜读","青瓷留白","漫画分镜"][root.theme]+"   ·   \{root.phone-width} px";horizontal-alignment:center;height:35px;color:root.phone-dark || root.theme==2 ? #f5f7fc : #42586d;font-size:13px;}
-                            ScrollView {
+                            phone:=ScrollView {
                                 horizontal-scrollbar-policy:always-off;
+                                property<length> target:-root.scroll-ratio * max(0px,self.content-height - self.visible-height);
+                                changed target=>{if root.sync-scroll {self.content-y=self.target;}}
+                                scrolled=>{if root.sync-scroll && self.content-height>self.visible-height {root.scroll-ratio=max(0,min(1,-self.content-y/(self.content-height - self.visible-height)));}}
                                 VerticalLayout {
                                     width:parent.visible-width;padding:14px;spacing:12px;alignment:start;
+                                    if root.headline!="":Label {text:root.headline;wrap:word-wrap;font-size:21px;font-weight:800;color:device.ink;}
+                                    if root.author!="" || root.brand!="":Note {text:root.author+(root.author!="" && root.brand!=""?"   /   ":"")+root.brand;color:device.accent;font-weight:600;height:23px;}
+                                    if root.theme==1:Rectangle {height:1px;background:device.accent;}
                                     for b in root.blocks: Rectangle {
-                                        height:b.kind == 3 ? self.width * b.ratio : copy.preferred-height + 10px;
+                                        height:b.kind == 3 ? self.width * b.ratio : b.kind==4?rich-copy.preferred-height + 10px:copy.preferred-height + 10px;
+                                        rich-copy:=StyledText {visible:b.kind==4;width:parent.width;text:b.rich;default-font-size:16px;default-color:device.ink;link-color:device.accent;}
                                         background:b.kind == 2 ? (root.phone-dark ? #29394d : [#eff5fc,#f5eadc,#162639,#e7f5f1,#fff3c8][root.theme]) : transparent;
                                         copy:=Label {
-                                            width:parent.width;text:b.body;wrap:word-wrap;font-size:b.kind == 1 ? 20px : 16px;
+                                            visible:b.kind!=4;width:parent.width;text:b.body;wrap:word-wrap;font-size:b.kind == 1 ? 20px : 16px;
                                             font-weight:b.kind == 1 ? 700 : 400;
-                                            color:root.phone-dark || root.theme==2 ? #f0f3fa : [#102b4c,#513a2b,#e7f1ff,#163b3b,#17191f][root.theme];
+                                            color:b.kind==1?device.accent:device.ink;
                                         }
                                         if b.kind == 3: Image {width:100%;height:100%;source:b.picture;image-fit:contain;}
                                     }

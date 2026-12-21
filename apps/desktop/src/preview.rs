@@ -49,18 +49,29 @@ pub fn render(md: &str, pictures: &Pictures) -> Vec<Block> {
         };
         for ancestor in node.ancestors() {
             match ancestor.data.borrow().value {
+                NodeValue::Item(item) if item.list_type == comrak::nodes::ListType::Ordered => {
+                    text.push_str(&format!("{}.  ", item.start));
+                }
                 NodeValue::Item(_) => text.push_str("•  "),
                 NodeValue::BlockQuote => kind = 2,
                 _ => (),
             }
         }
+        let previous = out.len();
+        let mut styled = false;
+        let mut has_image = false;
         for child in node.descendants() {
             match &child.data.borrow().value {
                 NodeValue::Text(t) => text.push_str(t),
-                NodeValue::Code(c) => text.push_str(&c.literal),
+                NodeValue::Code(c) => {
+                    styled = true;
+                    text.push_str(&c.literal);
+                }
+                NodeValue::Emph | NodeValue::Link(_) => styled = true,
                 NodeValue::LineBreak | NodeValue::SoftBreak => text.push('\n'),
-                NodeValue::Strong if node.children().count() == 1 => kind = 1,
+                NodeValue::Strong => styled = true,
                 NodeValue::Image(link) => {
+                    has_image = true;
                     push_text(&mut out, &mut text, kind);
                     if let Some(img) = pictures.get(&link.url) {
                         let size = img.size();
@@ -78,6 +89,24 @@ pub fn render(md: &str, pictures: &Pictures) -> Vec<Block> {
             }
         }
         push_text(&mut out, &mut text, kind);
+        // Preserve inline emphasis without passing user HTML or fetching remote media.
+        if styled
+            && !has_image
+            && kind == 0
+            && out.len() > previous
+            && !node
+                .ancestors()
+                .any(|ancestor| matches!(ancestor.data.borrow().value, NodeValue::Item(_)))
+        {
+            let mut buf = Vec::new();
+            if comrak::format_commonmark(node, &Options::default(), &mut buf).is_ok()
+                && let Ok(md) = std::str::from_utf8(&buf)
+                && let Ok(rich) = slint::StyledText::from_markdown(md.trim())
+            {
+                out[previous].rich = rich;
+                out[previous].kind = 4;
+            }
+        }
     }
     out
 }
@@ -94,4 +123,15 @@ fn native_blocks_do_not_fetch_images() {
     assert_eq!(blocks[2].body, "〔图片未载入〕");
     assert_eq!(blocks[3].body, "•  列表");
     assert_eq!(blocks[4].body, "let n = 2;");
+}
+
+#[test]
+fn inline_and_ordered() {
+    let rows = render(
+        "甲 **加粗** *斜体* [链接](https://example.org)\n\n1. 第一项\n2. 第二项",
+        &Pictures::new(),
+    );
+    assert_eq!(rows[0].kind, 4);
+    assert_eq!(rows[1].body, "1.  第一项");
+    assert_eq!(rows[2].body, "2.  第二项");
 }

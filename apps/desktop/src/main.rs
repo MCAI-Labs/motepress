@@ -33,6 +33,7 @@ mod remote;
 mod tasks;
 mod verify;
 mod workspace;
+mod writing;
 slint::include_modules!();
 
 #[derive(Parser)]
@@ -378,6 +379,7 @@ fn connect(ui: &Desktop, state: State) -> slint::Timer {
     account::connect(ui, state.clone());
     maintenance::connect(ui, state.clone());
     organize::connect(ui, state.clone());
+    writing::connect(ui);
     panels::connect(ui, state.clone());
     operations::connect(ui, state.clone());
     checks::connect(ui, state.clone());
@@ -437,9 +439,25 @@ fn connect(ui: &Desktop, state: State) -> slint::Timer {
     });
     let weak = ui.as_weak();
     ui.on_insert(move |snippet| {
+        let Some(current) = weak.upgrade() else {
+            return;
+        };
+        let id = current
+            .get_stories()
+            .row_data(current.get_current() as usize)
+            .map(|s| s.id);
+        let original = current.get_markdown();
         let weak = weak.clone();
         slint::Timer::single_shot(std::time::Duration::ZERO, move || {
-            if let Some(ui) = weak.upgrade() {
+            if let Some(ui) = weak.upgrade()
+                && ui.get_page() == 1
+                && ui.get_markdown() == original
+                && ui
+                    .get_stories()
+                    .row_data(ui.get_current() as usize)
+                    .map(|s| s.id)
+                    == id
+            {
                 ui.window()
                     .dispatch_event(slint::platform::WindowEvent::KeyPressed {
                         text: snippet.clone(),
