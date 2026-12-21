@@ -48,6 +48,26 @@ class Components(unittest.TestCase):
         with self.assertRaises(ValueError):
             fingerprint(self.root)
 
+    def test_pinned_update(self):
+        def fake(which,version):
+            folder=self.root/which/"MotePress.app"
+            exe=folder/"Contents/MacOS/motepress-desktop"
+            exe.parent.mkdir(parents=True)
+            exe.write_text("#!/bin/sh\necho motepress-desktop "+version+"\n")
+            exe.chmod(0o700)
+            return folder
+        app=fake("app","0.8.65")
+        staged=fake("staged","0.8.82")
+        wanted=fingerprint(staged)
+        def inspect(path):
+            return ("0.8.82" if fingerprint(path)==wanted else "0.8.65","test")
+        def apply(digest):
+            return ns["automatic"](staged.parent,app,digest,lambda *_:None,inspect)
+        with self.assertRaises(ValueError):
+            apply("a"*64)
+        self.assertIn("已更新",apply(wanted))
+        self.assertIn("已是指定",apply(wanted))
+
     def test_pending_and_loaded(self):
         folder = self.root/"Library/LaunchAgents"
         folder.mkdir(parents=True)

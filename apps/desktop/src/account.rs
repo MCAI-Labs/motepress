@@ -10,6 +10,33 @@ pub fn load(base: &Path, profile: Option<Config>) -> Result<Option<Config>> {
     }
     Ok(profile)
 }
+const ALIASES: &str = "settings/account-list.json";
+fn aliases(base: &Path) -> Result<BTreeMap<String, Config>> {
+    if !catalog::file(base, ALIASES)?.exists() {
+        return Ok(BTreeMap::new());
+    }
+    Ok(serde_json::from_slice(&catalog::bytes(base, ALIASES)?)?)
+}
+fn remember(base: &Path, cfg: &Config, forget: bool) -> Result<()> {
+    let mut all = aliases(base)?;
+    if forget {
+        all.remove(&cfg.account);
+    } else {
+        for other in all.values().filter(|c| c.account != cfg.account) {
+            ensure!(
+                other.receipts != cfg.receipts
+                    && other.receipts.canonicalize().ok() != cfg.receipts.canonicalize().ok(),
+                "账号必须使用独立回执目录"
+            );
+        }
+        all.insert(cfg.account.clone(), cfg.clone());
+    }
+    fs::create_dir_all(catalog::file(base, "settings")?)?;
+    daily::atomic(
+        &catalog::file(base, ALIASES)?,
+        &serde_json::to_vec_pretty(&all)?,
+    )
+}
 fn store(base: &Path, value: Option<&Config>) -> Result<()> {
     fs::create_dir_all(catalog::file(base, "settings")?)?;
     daily::atomic(
@@ -58,6 +85,10 @@ pub(super) fn probe(alias: &str) -> Result<String> {
 }
 fn reset(ui: &Desktop, state: &State) {
     ui.set_wx_ready(false);
+    ui.set_wx_ready(false);
+    if let Ok(saved) = aliases(&state.drafts) {
+        ui.set_accounts(model(saved.keys().map(|a| a.as_str().into()).collect()));
+    }
     ui.set_online(state.remote.is_some());
     ui.set_wx_detail("账号设置已改变，请重新核对草稿".into());
     ui.set_active_alias(
@@ -92,6 +123,36 @@ pub fn connect(ui: &Desktop, state: Rc<RefCell<State>>) {
         }
         let mut s = state.borrow_mut();
         let base = s.drafts.clone();
+        if op == 5 || op == 6 {
+            let name = ui.get_chosen_alias();
+            let result = (|| -> Result<()> {
+                let mut list = aliases(&base)?;
+                let cfg = list.remove(name.as_str()).context("请先选择已记住的账号")?;
+                if op == 5 {
+                    ui.set_account_alias(cfg.account.into());
+                    ui.set_witness(cfg.witness.into());
+                    ui.set_receipt_dir(cfg.receipts.to_string_lossy().as_ref().into());
+                } else {
+                    ensure!(
+                        s.remote.as_ref().is_none_or(|c| c.account != cfg.account),
+                        "请先停用当前账号"
+                    );
+                    remember(&base, &cfg, true)?;
+                    reset(&ui, &s);
+                }
+                Ok(())
+            })();
+            ui.set_account_note(match result {
+                Ok(()) => if op == 5 {
+                    "仅填入配置，核验后才切换"
+                } else {
+                    "已移除快捷配置，保留凭据与回执"
+                }
+                .into(),
+                Err(e) => e.to_string().into(),
+            });
+            return;
+        }
         if op == 2 {
             match store(&base, None) {
                 Ok(()) => {
@@ -129,6 +190,7 @@ pub fn connect(ui: &Desktop, state: Rc<RefCell<State>>) {
                             titles.iter().filter(|v| v.trim() == cfg.witness).count() == 1,
                             "核验标题必须唯一"
                         );
+                        remember(&base, &cfg, false)?;
                         store(&base, Some(&cfg))?;
                         Ok(format!("{} 已启用 · 核验草稿匹配，未写入微信", cfg.account))
                     }
@@ -190,6 +252,16 @@ fn isolated_override_and_revoke() -> Result<()> {
     validate(&cfg, &base, &p.join("work"), &p.join("lib"))?;
     store(&base, Some(&cfg))?;
     assert_eq!(load(&base, None)?.unwrap().witness, "Example");
+    remember(&base, &cfg, false)?;
+    let mut second = cfg.clone();
+    second.account = "other".into();
+    assert!(remember(&base, &second, false).is_err());
+    second.receipts = p.join("other");
+    fs::create_dir(&second.receipts)?;
+    remember(&base, &second, false)?;
+    assert_eq!(aliases(&base)?.len(), 2);
+    remember(&base, &second, true)?;
+    assert_eq!(load(&base, None)?.unwrap().account, "test");
     cfg.receipts = base.clone();
     assert!(validate(&cfg, &base, &p.join("work"), &p.join("lib")).is_err());
     store(&base, None)?;

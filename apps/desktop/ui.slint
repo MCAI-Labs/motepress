@@ -63,6 +63,7 @@ export component Desktop inherits Window {
     in property<string> task-status:"正在读取后台任务…";
     Timer {running:root.page==2;interval:60s;triggered=>{root.maintain(10);}}
     callback maintain(int);
+    Timer {running:!root.isolated; interval:3600000ms;triggered=>{root.maintain(13);}}
     in-out property<bool> maintenance-busy;
     in-out property<string> maintenance-ticket;
     in-out property<string> result-text:"查看服务状态或创建本地备份";
@@ -149,6 +150,8 @@ export component Desktop inherits Window {
     in-out property<string> receipt-dir;
     in property<string> account-note;
     in property<string> active-alias;
+    in property<[string]> accounts;
+    in-out property<string> chosen-alias;
     in property<string> bound-alias;
     callback operate(int);
     in property<string> greeting;
@@ -806,7 +809,11 @@ export component Desktop inherits Window {
  }
  }}
  Card {height:172px;VerticalLayout {padding:16px;spacing:8px;
+ HorizontalLayout {height:34px;spacing:8px;
  Label {text:"工作区备份    /    本地版本回滚";font-weight:700;}
+ Action {caption:"开关每日备份";tap=>{root.maintain(11);}}
+ Action {caption:"迁移到新工作区";tap=>{root.maintain(12);}}
+ }
  Note {text:"私有快照保存在副本目录旁。恢复到独立目录，校验后再切换，原服务保持不变。";}
  HorizontalLayout {spacing:10px;
  Action {caption:"列出快照";tap=>{root.maintain(7);}}
@@ -878,7 +885,12 @@ export component Desktop inherits Window {
                 }
             }
             if root.page==18:VerticalLayout {spacing:12px;
-                Card {height:282px;VerticalLayout {padding:18px;spacing:10px;
+                Card {height:322px;VerticalLayout {padding:18px;spacing:10px;
+                    HorizontalLayout {height:36px;spacing:8px;
+                        ComboBox {model:root.accounts;current-value <=> root.chosen-alias;}
+                        Action {caption:"载入已核验配置";tap=>{root.account-task(5);}}
+                        Action {caption:"移除快捷配置";tap=>{root.account-task(6);}}
+                    }
                     Label {text:"微信草稿    /    "+(root.online?"已配置 · "+root.active-alias:"离线演练");font-weight:700;}
                     Note {text:"只填 macOS 钥匙串账号别名。不要输入 AppID、密钥或令牌。保存时只读核对草稿，线上写入仍需单独确认。";}
                     HorizontalLayout {spacing:10px;

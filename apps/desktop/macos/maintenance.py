@@ -90,6 +90,65 @@ def restore(vault, name, write):
     return note
 
 
+def migrate(vault,name):
+    """Openable copy. Keep the source snapshot intact and turn off live access."""
+    restore(vault,name,False)
+    source=vault/name
+    meta=json.loads((source/"manifest.json").read_text())
+    out=vault/("workspace-%d" % time.time_ns())
+    check(not out.exists(),"目标已存在")
+    with tempfile.TemporaryDirectory(dir=vault) as tmp:
+        stage=Path(tmp)/"workspace"
+        check(copy_verified(source/"data",stage)==meta["files"],"迁移时内容变化")
+        check((stage/"drafts").is_dir(),"缺少文章目录")
+        for key in ("articles","schedules","verification"):
+            (stage/key).mkdir(exist_ok=True)
+        settings=stage/"drafts/settings"
+        settings.mkdir(exist_ok=True)
+        (settings/"wechat.json").write_text("null")
+        (settings/"account-list.json").write_text("{}")
+        (settings/"auto-backup.json").write_text("false")
+        profile=dict(workspace=str(out),library=str(out),drafts=str(out/"drafts"))
+        (stage/"desktop.json").write_text(json.dumps(profile))
+        stage.rename(out)
+    return "已创建独立工作区，未启用微信写入、备份或定时服务 "+str(out/"desktop.json")
+
+
+def preference(drafts):
+    folder=drafts/"settings"
+    path=folder/"auto-backup.json"
+    check(not folder.is_symlink() and not path.is_symlink(),"备份设置路径异常")
+    return path
+
+
+def enabled(drafts):
+    path=preference(drafts)
+    return path.exists() and json.loads(path.read_bytes()) is True
+
+
+def switch(drafts):
+    value=not enabled(drafts)
+    path=preference(drafts)
+    path.parent.mkdir(exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent,delete=False) as f:
+        f.write(json.dumps(value).encode())
+    os.replace(f.name,path)
+    return "每日自动备份已"+("开启" if value else "关闭")
+
+
+def due(vault,drafts,now):
+    if not enabled(drafts):
+        return False
+    for snap in snapshots(vault):
+        if time.localtime(snap.stat().st_mtime)[:3]==time.localtime(now)[:3]:
+            try:
+                restore(vault,snap.name,False)
+                return False
+            except (ValueError, OSError,KeyError):
+                continue
+    return True
+
+
 def control(*args):
     return subprocess.run(["/bin/launchctl", *args], capture_output=True, text=True, timeout=10)
 
@@ -374,8 +433,14 @@ def main(args):
     vault = drafts.parent / (drafts.name + "-backups")
     check(not vault.is_symlink(), "备份路径异常")
     if op == "list":
-        note = "备份位置 " + str(vault)
-    elif op == "backup":
+        note = "备份位置 " + str(vault)+" · 每日自动备份"+("已开启" if enabled(drafts) else "已关闭")
+    elif op == "migrate":
+        note=migrate(vault,choice)
+    elif op == "switch":
+        note=switch(drafts)
+    elif op == "daily" and not due(vault,drafts,time.time()):
+        note=""
+    elif op in ("backup","daily"):
         roots = {"drafts": drafts}
         for path, keys in [(library, ("articles", "channels", "previews")),
                            (workspace, ("schedules", "verification"))]:

@@ -26,6 +26,27 @@ class Maintenance(unittest.TestCase):
         self.exe.with_name("motepress").touch()
         self.loaded = False
 
+    def test_daily_copy(self):
+        vault=self.home/"copies"
+        now=ns["time"].time()
+        self.assertFalse(ns["due"](vault,self.drafts,now))
+        ns["switch"](self.drafts)
+        self.assertTrue(ns["due"](vault,self.drafts,now))
+        (self.drafts/"settings/wechat.json").write_text('{"account":"sample"}')
+        snap=ns["backup"](vault,{"drafts":self.drafts},"0.8.81")
+        self.assertFalse(ns["due"](vault,self.drafts,now))
+        self.assertTrue(ns["due"](vault,self.drafts,now+90000))
+        ns["migrate"](vault,snap.name)
+        new=next(vault.glob("workspace-*"))
+        self.assertFalse(ns["enabled"](new/"drafts"))
+        self.assertEqual((new/"drafts/settings/wechat.json").read_text(),"null")
+        self.assertTrue((new/"desktop.json").exists())
+        ns["restore"](vault,snap.name,False)
+        (snap/"data/drafts/settings/wechat.json").write_text("broken")
+        self.assertTrue(ns["due"](vault,self.drafts,now))
+        with self.assertRaises(ValueError):
+            ns["migrate"](vault,snap.name)
+
     def run_agent(self, op):
         def fake(cmd, *args):
             if cmd == "print":

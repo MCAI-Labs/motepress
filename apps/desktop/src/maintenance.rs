@@ -21,14 +21,18 @@ pub fn connect(ui: &Desktop, state: Rc<RefCell<State>>) {
         }
         let Some(&op) = [
             "status", "install", "start", "stop", "backup", "verify", "restore", "list", "upgrade",
-            "retire", "status",
+            "retire", "status","switch","migrate","daily",
         ]
         .get(action as usize) else {
             return;
         };
+        if action==13 {
+            let base=&state.borrow().drafts;
+            if !catalog::bytes(base,"settings/auto-backup.json").is_ok_and(|data|data==b"true") || ui.get_working() || ui.get_sync_busy() || ui.get_delivery_busy(){return;}
+        }
         let choice = ui.get_snapshot_name();
         let ticket = format!("{op}:{choice}");
-        if matches!(action, 1..=4 | 6 | 8 | 9) && ui.get_maintenance_ticket() != ticket.as_str() {
+        if matches!(action, 1..=4 | 6 | 8 | 9 | 11 | 12) && ui.get_maintenance_ticket() != ticket.as_str() {
             ui.set_maintenance_ticket(ticket.into());
             let prompt = [
                 "",
@@ -41,14 +45,17 @@ pub fn connect(ui: &Desktop, state: Rc<RefCell<State>>) {
                 "",
                 "将旧版官方统计改为登录及每半小时检查到期状态，保留每日 09:00",
                 "备份并停用旧 Chrome 采集，不改验收任务",
+                "",
+                "切换每日备份。开启后运行期间每天保存一个私有副本，包含回执及应用，需自行管理磁盘空间",
+                "迁移至独立目录并生成离线配置，不注册服务",
             ][action as usize];
             ui.set_result_text(format!("{prompt} · 再点一次确认").into());
             return;
         }
-        if action != 10 {
+        if !matches!(action,10|13) {
             ui.set_maintenance_ticket("".into());
         }
-        if op != "status" && (!ui.invoke_flush() || ui.get_save_failed()) {
+        if op != "status" && action!=13 && (!ui.invoke_flush() || ui.get_save_failed()) {
             ui.set_result_text("请先解决保存冲突".into());
             return;
         }
@@ -71,7 +78,7 @@ pub fn connect(ui: &Desktop, state: Rc<RefCell<State>>) {
             .unwrap_or_default();
         let choice = choice.to_string();
         ui.set_maintenance_busy(true);
-        if action != 10 {
+        if !matches!(action,10|13) {
             ui.set_result_text("正在检查…".into());
         }
         let weak = ui.as_weak();
@@ -79,6 +86,14 @@ pub fn connect(ui: &Desktop, state: Rc<RefCell<State>>) {
             let result = execute(op, args, &choice, receipts);
             let _ = weak.upgrade_in_event_loop(move |ui| {
                 ui.set_maintenance_busy(false);
+                if action==13 {
+                    match result {
+                        Ok((msg,_)) if !msg.is_empty()=>ui.set_status(msg.into()),
+                        Err(e)=>ui.set_status(format!("每日备份未完成 · {e}").into()),
+                        _=>()
+                    }
+                    return;
+                }
                 if action == 10 {
                     ui.set_task_status(
                         result

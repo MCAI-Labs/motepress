@@ -791,6 +791,9 @@ fn main() -> Result<()> {
     let _alerts = alerts::watch(&ui, !isolated);
     let copies = state.drafts.clone();
     let _refresh = connect(&ui, state);
+    if !isolated {
+        ui.invoke_maintain(13);
+    }
     studio::connect(&ui, &copies)?;
     if let Some(seed) = probe {
         restart::run(&ui, seed)

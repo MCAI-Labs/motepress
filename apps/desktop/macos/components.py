@@ -130,14 +130,38 @@ def swap(source, target, expected, original, guard, validate):
         return backup
 
 
+def automatic(directory,target,expected,guard=idle,inspect=inspect_bundle):
+    """Consume only the pre-approved local candidate. Repeating the check is safe."""
+    require(re.fullmatch(r'[a-f0-9]{64}',expected) and target.name=="MotePress.app","需要固定安装位置和预先授权的摘要")
+    original=fingerprint(target)
+    current,team=inspect(target)
+    if original==expected:
+        return "已是指定构建"
+    source=directory/"MotePress.app"
+    require(fingerprint(source)==expected,"更新包与授权摘要不符")
+    version,publisher=inspect(source)
+    require(publisher==team and int(version.split('.')[-1])>int(current.split('.')[-1]),"签名或版本不匹配")
+    def verify(path):
+        require(inspect(path)==(version,team),"更新后签名异常")
+        result=subprocess.run([str(path/"Contents/MacOS/motepress-desktop"),"--version"],
+                            timeout=15,capture_output=True,check=True,text=True)
+        require(result.stdout.strip()=="motepress-desktop "+version,"版本自检失败")
+    saved=swap(source,target,expected,original,lambda:guard(target,"desktop"),verify)
+    return f"已更新 {version}，原件 {saved} SHA256 {original}"
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('component',choices=['desktop','official','verify'])
+    parser.add_argument('component',choices=['desktop','official','verify','auto'])
     parser.add_argument('bundle',type=Path)
     parser.add_argument('target',type=Path)
     parser.add_argument('--apply',metavar='TRUSTED_SHA256')
     parser.add_argument('--rollback',action='store_true')
     args=parser.parse_args()
+    if args.component=="auto":
+        require(args.apply and not args.rollback,"自动更新需要 --apply，回滚请使用 desktop")
+        print(automatic(args.bundle,args.target,args.apply))
+        return
     cli=args.component=='verify'
     target=args.target
     require(target.name==('motepress' if cli else 'MotePress.app'), "目标组件名不符")
