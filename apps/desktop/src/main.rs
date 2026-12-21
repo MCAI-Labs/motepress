@@ -16,6 +16,7 @@ mod assets;
 mod autosave;
 mod calendar;
 mod checks;
+mod collector;
 mod daily;
 mod desk;
 mod edition;
@@ -40,9 +41,15 @@ struct Args {
     /// Check yesterday's six official APIs for this directory's bound account.
     #[arg(long,requires="drafts",conflicts_with_all=["collect_daily","verify_ui","snapshot_checks","profile","library","workspace"])]
     probe_stats: bool,
+    /// Read launch services and migration readiness without opening any editor.
+    #[arg(long, requires_all=["workspace","drafts"],conflicts_with_all=["collect_daily","verify_ui","snapshot_checks","profile","library","probe_stats"])]
+    task_status: bool,
     /// One read-only metrics pass without creating a desktop window.
     #[arg(long, requires_all=["workspace","drafts"], conflicts_with_all=["profile","library","verify_ui","snapshot_checks"])]
     collect_daily: bool,
+    /// LaunchAgent only: recover missed daily runs and suppress repeats.
+    #[arg(long,requires="collect_daily",conflicts_with_all=["stats_account","stats_days"])]
+    if_due: bool,
     /// Bind a macOS Keychain account on the first official sync
     #[arg(long, requires = "collect_daily")]
     stats_account: Option<String>,
@@ -521,6 +528,15 @@ fn protected_outputs() -> Result<()> {
 
 fn main() -> Result<()> {
     let args = Args::parse();
+    if args.task_status {
+        let root = args
+            .workspace
+            .context("missing workspace")?
+            .canonicalize()?;
+        let drafts = args.drafts.context("missing copies")?.canonicalize()?;
+        println!("{}", maintenance::status(&root, &drafts)?);
+        return Ok(());
+    }
     if args.probe_stats {
         let drafts = args.drafts.context("missing output")?.canonicalize()?;
         let alias = official::binding(&drafts)?.context("尚未绑定统计账号")?;
@@ -534,6 +550,9 @@ fn main() -> Result<()> {
             .canonicalize()?;
         let drafts = args.drafts.context("missing output")?;
         check_output(&drafts, &root, &root)?;
+        if args.if_due {
+            return collector::scheduled(&drafts);
+        }
         return official::sync(&drafts, args.stats_account.as_deref(), args.stats_days);
     }
     let exe = std::env::current_exe()?;
@@ -649,6 +668,11 @@ fn main() -> Result<()> {
             ui.set_bound_alias(official::binding(&state.drafts)?.unwrap_or_default().into());
             ui.set_account_note(official::inspect(&state.drafts, false)?.into());
         }
+        ui.set_task_status(
+            maintenance::status(&state.workspace, &state.drafts)
+                .unwrap_or_else(|e| e.to_string())
+                .into(),
+        );
         return verify::snapshot(&ui, dest);
     }
     if recovered > 0 {

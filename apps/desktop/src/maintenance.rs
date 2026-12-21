@@ -15,14 +15,15 @@ pub fn connect(ui: &Desktop, state: Rc<RefCell<State>>) {
             return;
         }
         let Some(&op) = [
-            "status", "install", "start", "stop", "backup", "verify", "restore", "list",
+            "status", "install", "start", "stop", "backup", "verify", "restore", "list", "upgrade",
+            "retire", "status",
         ]
         .get(action as usize) else {
             return;
         };
         let choice = ui.get_snapshot_name();
         let ticket = format!("{op}:{choice}");
-        if matches!(action, 1..=4 | 6) && ui.get_maintenance_ticket() != ticket.as_str() {
+        if matches!(action, 1..=4 | 6 | 8 | 9) && ui.get_maintenance_ticket() != ticket.as_str() {
             ui.set_maintenance_ticket(ticket.into());
             let prompt = [
                 "",
@@ -32,12 +33,17 @@ pub fn connect(ui: &Desktop, state: Rc<RefCell<State>>) {
                 "备份稿件、素材、任务、回执及打包程序（含私人数据）",
                 "",
                 "恢复到新目录，不覆盖当前工作区",
+                "",
+                "将旧版官方统计改为登录及每半小时检查到期状态，保留每日 09:00",
+                "备份并停用旧 Chrome 采集，不改验收任务",
             ][action as usize];
             ui.set_result_text(format!("{prompt} · 再点一次确认").into());
             return;
         }
-        ui.set_maintenance_ticket("".into());
-        if !ui.invoke_flush() || ui.get_save_failed() {
+        if action != 10 {
+            ui.set_maintenance_ticket("".into());
+        }
+        if op != "status" && (!ui.invoke_flush() || ui.get_save_failed()) {
             ui.set_result_text("请先解决保存冲突".into());
             return;
         }
@@ -57,30 +63,23 @@ pub fn connect(ui: &Desktop, state: Rc<RefCell<State>>) {
             .unwrap_or_default();
         let choice = choice.to_string();
         ui.set_maintenance_busy(true);
-        ui.set_result_text("正在检查…".into());
+        if action != 10 {
+            ui.set_result_text("正在检查…".into());
+        }
         let weak = ui.as_weak();
         std::thread::spawn(move || {
-            let run = || -> Result<(String, Vec<String>)> {
-                let out = std::process::Command::new("/usr/bin/python3")
-                    .args(["-I", "-B", "-c", HELPER, op])
-                    .arg(std::env::current_exe()?)
-                    .args(args)
-                    .args([env!("CARGO_PKG_VERSION"), &choice])
-                    .arg(receipts)
-                    .output()?;
-                ensure!(
-                    out.status.success(),
-                    "{}",
-                    String::from_utf8_lossy(&out.stderr)
-                        .lines()
-                        .last()
-                        .unwrap_or("维护操作失败")
-                );
-                Ok(serde_json::from_slice(&out.stdout)?)
-            };
-            let result = run();
+            let result = execute(op, args, &choice, receipts);
             let _ = weak.upgrade_in_event_loop(move |ui| {
                 ui.set_maintenance_busy(false);
+                if action == 10 {
+                    ui.set_task_status(
+                        result
+                            .map(|(text, _)| text)
+                            .unwrap_or_else(|e| e.to_string())
+                            .into(),
+                    );
+                    return;
+                }
                 match result {
                     Ok((message, names)) => {
                         if op == "backup"
@@ -96,4 +95,37 @@ pub fn connect(ui: &Desktop, state: Rc<RefCell<State>>) {
             });
         });
     });
+}
+
+fn execute(
+    op: &str,
+    args: [PathBuf; 3],
+    choice: &str,
+    receipts: PathBuf,
+) -> Result<(String, Vec<String>)> {
+    let out = std::process::Command::new("/usr/bin/python3")
+        .args(["-I", "-B", "-c", HELPER, op])
+        .arg(std::env::current_exe()?)
+        .args(args)
+        .args([env!("CARGO_PKG_VERSION"), choice])
+        .arg(receipts)
+        .output()?;
+    ensure!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+            .lines()
+            .last()
+            .unwrap_or("维护操作失败")
+    );
+    Ok(serde_json::from_slice(&out.stdout)?)
+}
+pub fn status(workspace: &Path, drafts: &Path) -> Result<String> {
+    execute(
+        "status",
+        [workspace.into(), workspace.into(), drafts.into()],
+        "",
+        PathBuf::new(),
+    )
+    .map(|r| r.0)
 }

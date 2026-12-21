@@ -117,3 +117,8 @@ fn alerts_rearm_after_recovery() {
     assert!(!m.changed(vec![]));
     assert!(m.changed(vec!["a".into()]));
 }
+
+pub fn background_failure() {
+    // The bridge never requests permission from a background process.
+    notify(4);
+}

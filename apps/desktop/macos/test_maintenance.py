@@ -53,6 +53,82 @@ class Maintenance(unittest.TestCase):
             self.run_agent("start")
         self.assertFalse(self.loaded)
 
+    def test_upgrade_offline_only(self):
+        self.run_agent("install")
+        data = plistlib.dumps(ns["agent"](self.exe, self.root, self.drafts, False))
+        self.plist.write_bytes(data)
+        def upgrade(code):
+            return ns["service"]("upgrade", self.exe, self.root, self.drafts, self.home,
+                                 lambda *a: SimpleNamespace(returncode=code, stdout=f"{self.plist}\n{self.exe}"))
+        for code in (0, 1):
+            with self.assertRaises(ValueError):
+                upgrade(code)
+        upgrade(113)
+        self.assertEqual(next(self.plist.parent.glob("*.previous-*")).read_bytes(), data)
+        self.assertTrue(plistlib.loads(self.plist.read_bytes())["RunAtLoad"])
+
+    def test_legacy_guards_backup_and_rollback(self):
+        import json
+        import sqlite3
+        import time
+        self.run_agent("install")
+        self.exe.parents[1].joinpath("Info.plist").write_bytes(
+            plistlib.dumps(dict(CFBundleShortVersionString="0.8.29")))
+        cfg = ns["legacy_config"](self.root, self.drafts)
+        old = self.plist.with_name(cfg["Label"]+".plist")
+        old.write_bytes(plistlib.dumps(cfg))
+        plan = dict(id="demo", at="2026-01-01 12:00", title="Demo")
+        (self.root/"schedules/demo.schedule.json").write_text(json.dumps(plan))
+        folder = self.root/"verification/demo"
+        folder.mkdir(parents=True)
+        task = folder/"job.json"
+        task.write_text(json.dumps(dict(task=plan, done=False, attempts=0)))
+        stats = self.drafts/"analytics/official"
+        stats.mkdir(parents=True)
+        db = sqlite3.connect(stats/"stats.sqlite3")
+        db.execute("CREATE TABLE legacy(article TEXT, stamp INTEGER, point TEXT, PRIMARY KEY(article,stamp))")
+        db.close()
+        (stats/"agent.json").write_text(json.dumps(dict(ok=True, finished=time.time(), attempts=1)))
+        (stats/"status.txt").write_text("today OK")
+        history = stats.parent/"history.json"
+        history.write_text(json.dumps({"demo":{"samples":{"1":{"reading":4}}}}))
+        calls = []
+        busy, stopped, confirm = True, False, False
+        def fake(cmd, target, *args):
+            nonlocal stopped
+            if cmd == "print":
+                if stopped:
+                    return SimpleNamespace(returncode=113 if confirm else 1)
+                state = "running" if busy else "not running"
+                return SimpleNamespace(returncode=0, stdout=f"{old}\n{self.exe}\nstate = {state}")
+            calls.append(cmd)
+            stopped = cmd == "bootout"
+            return SimpleNamespace(returncode=0)
+        def retire():
+            return ns["migration"](self.root, self.drafts, self.home, fake, True)
+        with self.assertRaisesRegex(ValueError, "等待验收"):
+            retire()
+        task.write_text(json.dumps(dict(task=plan, done=True, attempts=1)))
+        with self.assertRaisesRegex(ValueError, "需复核"):
+            retire()
+        (folder/"latest.md").write_text("# Demo · 通过\n\n计划于北京时间 2026-01-01 12:00 发表。核验时间 2026-01-01 12:05:00 UTC+8。")
+        with self.assertRaisesRegex(ValueError, "运行"):
+            retire()
+        self.assertFalse(calls)
+        busy = False
+        with self.assertRaisesRegex(ValueError, "未确认"):
+            retire()
+        self.assertEqual(calls, ["bootout","bootstrap"])
+        confirm = True
+        self.assertIn("已停用", retire())
+        self.assertFalse(old.exists())
+        self.assertTrue(task.exists() and self.plist.exists())
+        self.assertEqual(next(self.home.glob("drafts-backups/legacy-*/history.json")).read_bytes(),history.read_bytes())
+        db = sqlite3.connect(stats/"stats.sqlite3")
+        self.assertEqual(db.execute("SELECT count(*) FROM legacy").fetchone(),(1,))
+        db.close()
+        self.assertIn("无旧配置", retire())
+
     def test_recovery(self):
         vault = self.home/"store"
         target = self.drafts/"sample"

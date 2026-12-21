@@ -4,7 +4,7 @@ import plistlib
 import sys
 
 
-def agent(binary, workspace, drafts):
+def agent(binary, workspace, drafts, recovery=True):
     exe, root, output = (Path(p).resolve(strict=True) for p in (binary, workspace, drafts))
     if (exe.name != "motepress-desktop" or not exe.is_file()
             or not exe.with_name("motepress").is_file()
@@ -14,10 +14,11 @@ def agent(binary, workspace, drafts):
     return dict(
         Label="org.mcai-labs.motepress.official",
         ProgramArguments=[str(exe), "--collect-daily", "--workspace", str(root),
-                          "--drafts", str(output)],
+                          "--drafts", str(output)] + (["--if-due"] if recovery else []),
         WorkingDirectory=str(output),
         EnvironmentVariables=dict(HOME=str(Path.home()), PATH="/usr/bin:/bin"),
-        RunAtLoad=False,
+        RunAtLoad=recovery,
+        **({"StartInterval": 1800} if recovery else {}),
         StartCalendarInterval=dict(Hour=9, Minute=0),
         ProcessType="Background",
         Umask=0o077,

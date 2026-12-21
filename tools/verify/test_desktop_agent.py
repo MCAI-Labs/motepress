@@ -24,9 +24,10 @@ class AgentTest(unittest.TestCase):
             (root / "motepress").touch()
             cfg = plistlib.loads(plistlib.dumps(agent(exe, checks, drafts)))
             self.assertEqual(cfg["ProgramArguments"], [
-                str(exe), "--collect-daily", "--workspace", str(checks), "--drafts", str(drafts)])
+                str(exe), "--collect-daily", "--workspace", str(checks), "--drafts", str(drafts), "--if-due"])
             self.assertEqual(cfg["StartCalendarInterval"], dict(Hour=9, Minute=0))
-            self.assertFalse(cfg["RunAtLoad"])
+            self.assertTrue(cfg["RunAtLoad"])
+            self.assertEqual(cfg["StartInterval"], 1800)
             self.assertNotIn("KeepAlive", cfg)
             with self.assertRaises(ValueError):
                 agent(exe, checks, checks / "schedules")
