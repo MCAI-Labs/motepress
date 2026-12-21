@@ -163,6 +163,7 @@ pub fn connect(ui: &Desktop, dir: &Path) -> Result<()> {
     let weak = ui.as_weak();
     let mut last = saved;
     let restore = last.active.clone();
+    let restored_position = last.positions.get(&restore).map_or(0., |v| v.0);
     ui.on_checkpoint(move || {
         let ui = weak.unwrap();
         // The backup helper hashes the entire copy directory before and after
@@ -292,7 +293,27 @@ pub fn connect(ui: &Desktop, dir: &Path) -> Result<()> {
             .project(ui.get_blocks().iter().map(|b| b.row), pos, src, dst, back)
     });
     if !restore.is_empty() {
-        ui.invoke_tab_action(restore.into(), false);
+        ui.invoke_tab_action(restore.clone().into(), false);
+        // The first macOS window layout can reset both scroll views after the
+        // zero-delay tab callback. Reapply a lost offset after layout settles,
+        // only while the restored document and selection are still untouched.
+        if restored_position > 0. {
+            let weak = ui.as_weak();
+            let initial = (ui.get_mark(), ui.get_point(), ui.get_markdown());
+            slint::Timer::single_shot(std::time::Duration::from_millis(150), move || {
+                if let Some(ui) = weak.upgrade()
+                    && ui.get_page() == 1
+                    && ui
+                        .get_stories()
+                        .row_data(ui.get_current() as usize)
+                        .is_some_and(|story| story.id == restore.as_str())
+                    && (ui.get_mark(), ui.get_point(), ui.get_markdown()) == initial
+                    && ui.get_scroll_ratio() == 0.
+                {
+                    ui.set_scroll_ratio(restored_position);
+                }
+            });
+        }
     }
     Ok(())
 }
