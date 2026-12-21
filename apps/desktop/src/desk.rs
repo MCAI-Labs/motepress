@@ -185,10 +185,16 @@ pub fn filter(ui: &Desktop) {
         .iter()
         .enumerate()
         .filter(|(_, s)| {
-            if s.group != ui.get_folder() {
+            let folder = ui.get_folder();
+            if folder == "收藏" {
+                if !s.favorite || !s.group.is_empty() {
+                    return false;
+                }
+            } else if s.group != folder {
                 return false;
             }
-            let matches = s.labels.to_lowercase().contains(&q)
+            let matches = s.fulltext.contains(&q)
+                || s.labels.to_lowercase().contains(&q)
                 || format!(
                     "{} {} {} {} {} {}",
                     s.id, s.draft_title, s.section, s.check, s.state, s.channels
@@ -288,6 +294,7 @@ impl State {
         draft.brand = ui.get_brand().into();
         if draft.markdown != ui.get_markdown().as_str() {
             draft.markdown = ui.get_markdown().into();
+            s.fulltext = draft.markdown.to_lowercase().into();
             ui.set_blocks(model(preview::render(&draft.markdown, &d.pictures)));
             ui.set_stats(stats(&draft.markdown).into());
         }

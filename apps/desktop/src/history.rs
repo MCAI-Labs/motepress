@@ -134,6 +134,24 @@ pub fn action(state: &mut State, ui: &Desktop, id: &str, op: i32, key: &str) -> 
             ui.set_restore_ready(false);
             return Ok(());
         }
+        3 | 4 => {
+            for candidate in names(&state.drafts, id)? {
+                if op == 4 && !candidate.contains("-恢复前-") {
+                    continue;
+                }
+                let d = load(&state.drafts, id, &candidate)?;
+                if d.source == doc.draft.source && d != doc.draft {
+                    ui.set_diff(difference(&doc.draft, &d).into());
+                    ui.set_history_key(candidate.into());
+                    ui.set_restore_ready(false);
+                    return Ok(());
+                }
+            }
+            ui.set_history_key("".into());
+            ui.set_restore_ready(false);
+            ui.set_diff("没有其他可恢复的版本".into());
+            return Ok(());
+        }
         2 => {
             ensure!(
                 key == ui.get_history_key().as_str() && !key.is_empty(),

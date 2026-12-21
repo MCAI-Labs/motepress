@@ -197,6 +197,9 @@ impl State {
                 row.delivery
             );
             stories.push(Story {
+                favorite: false,
+                shelf: Default::default(),
+                fulltext: Default::default(),
                 group: Default::default(),
                 labels: Default::default(),
                 counters: self.feed.label(&title, &row.at).into(),
@@ -244,6 +247,9 @@ impl State {
             }
         }
         for row in &mut stories {
+            if let Some(d) = self.docs.get(row.id.as_str()) {
+                row.fulltext = d.draft.markdown.to_lowercase().into();
+            }
             if let Ok(Some(generation)) = operations::generation(&self.drafts, &row.id) {
                 row.channels = format!("微信 · GitHub · Zola   /   本地版本 {generation}").into();
             }

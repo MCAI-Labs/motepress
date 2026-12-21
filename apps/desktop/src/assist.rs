@@ -19,6 +19,72 @@ fn suggestion(text: &str, a: i32, b: i32, key: &str) -> Assist {
     let raw = line.trim_start();
     let indent = &line[..line.len() - raw.len()];
     match key {
+        k if k.starts_with("fence:") => {
+            let lang = &k[6..];
+            if lang.contains(['\n', '\r', '`']) {
+                return Assist::default();
+            }
+            let size = selection
+                .split(|c| c != '`')
+                .map(str::len)
+                .max()
+                .unwrap_or(0);
+            let fence = "`".repeat(3.max(size + 1));
+            let leading = if line.is_empty() { "" } else { "\n" };
+            let trailing = if text[q..].starts_with('\n') {
+                ""
+            } else {
+                "\n"
+            };
+            let header = format!("{leading}{fence}{lang}\n");
+            action.caret = (p + header.len() + selection.len()) as i32;
+            let newline = if selection.ends_with('\n') { "" } else { "\n" };
+            action.body = format!("{header}{selection}{newline}{fence}{trailing}").into();
+        }
+        "match" => {
+            let pairs = "()[]{}（）【】「」《》“”‘’";
+            let Some((i, c)) = text[p..]
+                .chars()
+                .next()
+                .filter(|c| pairs.contains(*c))
+                .map(|c| (p, c))
+                .or_else(|| {
+                    prefix
+                        .char_indices()
+                        .next_back()
+                        .filter(|(_, c)| pairs.contains(*c))
+                })
+            else {
+                return Assist::default();
+            };
+            let n = pairs.chars().position(|v| v == c).unwrap();
+            let other = pairs.chars().nth(n ^ 1).unwrap();
+            let mut depth = 0;
+            let mut seek = |(j, x): (usize, char)| {
+                if x == c {
+                    depth += 1;
+                }
+                if x == other {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Some(j);
+                    }
+                }
+                None
+            };
+            let pos = if n % 2 == 0 {
+                text[i..].char_indices().find_map(&mut seek).map(|j| i + j)
+            } else {
+                text[..i + c.len_utf8()]
+                    .char_indices()
+                    .rev()
+                    .find_map(&mut seek)
+            };
+            let Some(j) = pos else {
+                return Assist::default();
+            };
+            action.caret = j as i32;
+        }
         "(" | "[" | "{" | "（" | "【" | "「" | "《" | "“" | "‘" => {
             let close = match key {
                 "(" => ")",
@@ -216,6 +282,15 @@ mod tests {
     use super::*;
     fn at_end(s: &str, key: &str) -> Assist {
         suggestion(s, s.len() as i32, s.len() as i32, key)
+    }
+    #[test]
+    fn nested_match_and_fence() {
+        assert_eq!(suggestion("《甲《乙》》", 0, 0, "match").caret, 15);
+        assert_eq!(at_end("《甲《乙》》", "match").caret, 0);
+        assert!(!at_end("《", "match").handled);
+        let value = "中```";
+        let a = suggestion(value, 0, value.len() as i32, "fence:rust");
+        assert_eq!(a.body, "````rust\n中```\n````\n");
     }
     #[test]
     fn lists_and_fences() {

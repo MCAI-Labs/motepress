@@ -2,6 +2,10 @@
 use super::*;
 #[derive(Default, serde::Serialize, serde::Deserialize, Clone)]
 struct Mark {
+    #[serde(default)]
+    favorite: bool,
+    #[serde(default)]
+    shelf: String,
     group: String,
     tags: String,
     related: String,
@@ -18,9 +22,13 @@ pub fn decorate(dir: &Path, rows: &mut [Story]) -> Result<()> {
     let marks = index(dir)?;
     for s in rows {
         if let Some(m) = marks.get(s.id.as_str()) {
+            s.favorite = m.favorite;
+            s.shelf = m.shelf.as_str().into();
             s.group = m.group.as_str().into();
             s.labels = format!(
-                "{}  {}",
+                "{}{}  {}  {}",
+                if m.favorite { "★ " } else { "" },
+                m.shelf,
                 m.tags,
                 if m.related.is_empty() {
                     String::new()
@@ -62,6 +70,16 @@ fn update(ui: &Desktop, state: &State, op: i32) -> Result<()> {
                     "请填写另一篇文章的编号"
                 );
                 m.related = other.to_string()
+            }
+            5 | 6 => m.favorite = op == 5,
+            7 => {
+                let field = ui.get_mark_text();
+                let name = field.trim();
+                ensure!(
+                    name.chars().count() <= 32 && !name.contains(['/', '\\', '\n']),
+                    "文件夹名称无效"
+                );
+                m.shelf = name.into();
             }
             _ => anyhow::bail!("未知操作"),
         }

@@ -3,7 +3,7 @@ import { ComboBox, LineEdit, ScrollView, TextEdit, Palette, AboutSlint } from "s
 export struct Token {body:string,kind:int}
 export struct Assist {handled:bool,start:int,end:int,body:string,caret:int}
 export struct Snippet {start:int,end:int,body:string}
-export struct Story {group:string,labels:string, link-key:string, checked:string, counters:string, can-recheck:bool, draft-title:string, next:string,channels:string,section:string, id:string, title:string, cover:image, at:string, check:string, details:string, state:string, local:bool, review:bool }
+export struct Story {favorite:bool, shelf:string, fulltext:string, group:string,labels:string, link-key:string, checked:string, counters:string, can-recheck:bool, draft-title:string, next:string,channels:string,section:string, id:string, title:string, cover:image, at:string, check:string, details:string, state:string, local:bool, review:bool }
 export struct Figure { title:string, amount:string, delta:string }
 export struct StatsRow { title:string, detail:string, header:bool }
 export struct ReadingBar { stamp:string, amount:string, ratio:float, source:string }
@@ -182,7 +182,7 @@ export component Desktop inherits Window {
 
         root.message="";root.wx-ready=false;
         if root.page==9 {root.media=[];root.media-action(0);}
-        if root.page==10 {root.versions=[];root.history-action(3,"");}
+        if root.page==10 {root.versions=[];root.history-action(5,"");}
         if root.page==11 {root.wx-detail=root.online?"先预览正文，再核对账号和草稿。":"当前为离线模式，可使用本地模拟服务验证同步流程。";}
     }
 
@@ -392,6 +392,7 @@ export component Desktop inherits Window {
                     spacing:16px;
                     Card {width:308px;VerticalLayout {padding:16px;spacing:10px;
                         Action {caption:"保存当前版本";active:true;tap=>{root.history-action(0,"");}}
+                        HorizontalLayout {height:36px;spacing:6px;Action {caption:"对比上次保存";tap=>{root.history-action(3,"");}} Action {caption:"对比恢复前";tap=>{root.history-action(4,"");}}}
                         Note {text:"按保存时间排列  ·  北京时间";height:24px;}
                         ScrollView {horizontal-scrollbar-policy:always-off;VerticalLayout {width:parent.visible-width;alignment:start;
                             for v in root.versions: Action {caption:v.label;active:root.history-key==v.key;tap=>{root.history-action(1,v.key);}}
@@ -782,17 +783,17 @@ export component Desktop inherits Window {
                 spacing:16px;
                 HorizontalLayout {
                     height:42px;spacing:10px;
-                    LineEdit {placeholder-text:"搜索标题、编号、渠道或状态";text <=> root.query;edited(v)=>{root.filter-rows();}}
+                    LineEdit {placeholder-text:"搜索正文、标题、文件夹或状态";text <=> root.query;edited(v)=>{root.filter-rows();}}
                     ComboBox {width:120px;model:["全部渠道","微信","GitHub","Zola"];current-value <=> root.channel;selected(v)=>{root.filter-rows();}}
                     ComboBox {width:120px;model:["全部栏目","AI","RS","ER","OS","BRAND","其他"];current-value <=> root.category;selected(v)=>{root.filter-rows();}}
                     ComboBox {width:135px;model:["全部状态","已排期","未排期","等待验收","待核查"];current-value <=> root.filter;selected(v)=>{root.filter-rows();}}
                     ComboBox {width:135px;model:["排期优先","时间倒序","编号","标题"];current-value <=> root.order;selected(v)=>{root.filter-rows();}}
                 }
                 HorizontalLayout {height:42px;spacing:6px;
- ComboBox {width:106px;model:["常用","归档","回收站"];selected(v)=>{root.folder=v=="常用"?"":v;root.filter-rows();}}
+ ComboBox {width:106px;model:["常用","收藏","归档","回收站"];selected(v)=>{root.folder=v=="常用"?"":v;root.filter-rows();}}
  LineEdit {placeholder-text:"编号 · 空格分隔";text <=> root.batch-ids;}
- LineEdit {placeholder-text:"标签或关联编号";text <=> root.mark-text;}
- for op[i] in ["恢复","归档","移入回收站","设标签","设关联"]:Action {width:i==2?94px:68px;caption:op;tap=>{root.organize(i);}}
+ LineEdit {placeholder-text:"标签、文件夹或关联编号";text <=> root.mark-text;}
+ for op[i] in ["恢复","归档","回收站","标签","关联","收藏","取消收藏","文件夹"]:Action {width:i==6?82px:65px;caption:op;tap=>{root.organize(i);}}
  }
  Note {text:"共 \{root.matches.length} 篇   ·   "+root.library-note;height:20px;}
                 ScrollView {
@@ -945,7 +946,7 @@ export component Desktop inherits Window {
  LineEdit {text <=> root.replacement;placeholder-text:"替换为";}
  for op in ["上一处","下一处","替换","全部替换"]:Action {width:op=="全部替换"?82px:64px;caption:op;tap=>{editor.revise-text(op);}}
  ComboBox {width:90px;model:["rust","toml","json","bash","python","text"];current-value <=> root.lang;}
- Action {width:70px;caption:"代码块";tap=>{editor.focus();root.insert("\n```"+root.lang+"\n\n```\n");}}
+ Action {width:70px;caption:"代码块";tap=>{editor.assist("fence:"+root.lang);}}
  Action {width:60px;caption:"表格";tap=>{editor.assist("table");}}
  }
  if root.tools:HorizontalLayout {height:30px;spacing:5px;
@@ -1077,6 +1078,7 @@ export component Desktop inherits Window {
                                         if self.preedit-text!="" {return false;}
                                         let a=root.suggest(self.text,self.anchor-position-byte-offset,self.cursor-position-byte-offset,key);
                                         if !a.handled {
+                                            if key=="match" {root.status="请将光标放在配对符号前或后";}
                                             if key=="row" || key=="column" {root.status="请把光标放入列数一致、带首尾竖线的 Markdown 表格";}
                                             return false;
                                         }
@@ -1129,6 +1131,8 @@ export component Desktop inherits Window {
                                         // The IME owns Enter, Escape and shortcuts during composition.
                                         if self.preedit-text!="" {return reject;}
                                         if event.modifiers.control && !event.modifiers.alt {
+                                            if event.text=="m" {self.assist("match");return accept;}
+                                            if event.text=="j" {self.assist("fence:"+root.lang);return accept;}
                                             if event.text=="v" {self.paste();return accept;}
                                             if event.text=="c" {self.copy();return accept;}
                                             if event.text=="x" {self.cut();return accept;}

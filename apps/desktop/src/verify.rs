@@ -455,6 +455,8 @@ fn step(ui: &Desktop, out: &Path, n: usize) -> Result<bool> {
                     ui.invoke_history_action(2, key.clone());
                     ensure!(ui.get_restore_ready(), "no confirmation");
                     ui.invoke_history_action(2, key);
+                    ui.invoke_history_action(4, "".into());
+                    ensure!(ui.get_history_key().contains("-恢复前-"), "missing redo");
                     ensure!(
                         !ui.get_restore_ready()
                             && !ui.get_markdown().contains("![](img-")
@@ -835,7 +837,7 @@ fn enhanced(ui: &Desktop, out: &Path, phase: &mut i32, n: usize) -> Result<bool>
         24 => {
             *phase = 2;
             ui.set_page(5);
-            for op in [3, 1, 2, 0] {
+            for op in [3, 1, 2, 0, 5, 7] {
                 ui.set_batch_ids("COPY-TEST AI-002-TEST".into());
                 ui.set_mark_text("Rust".into());
                 ui.invoke_organize(op);
@@ -850,7 +852,9 @@ fn enhanced(ui: &Desktop, out: &Path, phase: &mut i32, n: usize) -> Result<bool>
             let index: serde_json::Value =
                 serde_json::from_slice(&catalog::bytes(&dir, "library/labels.json")?)?;
             ensure!(
-                index["COPY-TEST"]["related"] == "AI-002-TEST"
+                index["COPY-TEST"]["favorite"] == true
+                    && index["AI-002-TEST"]["shelf"] == "Rust"
+                    && index["COPY-TEST"]["related"] == "AI-002-TEST"
                     && index["AI-002-TEST"]["tags"] == "Rust"
                     && index["COPY-TEST"]["group"] == "",
                 "metadata"
