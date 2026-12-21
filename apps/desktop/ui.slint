@@ -308,6 +308,7 @@ export component Desktop inherits Window {
     in property<string> build-version;
     changed current => {root.agent-ticket="";}
     callback inspect(string,int);
+    callback lookup-publication(string);
     in-out property<string> probe-text;
     in-out property<string> probe-id;
     in-out property<string> agent-ticket;
@@ -533,7 +534,10 @@ export component Desktop inherits Window {
                                     x:16px;y:138px;width:parent.width - 32px;height:36px;spacing:10px;
                                     Action {width:104px;caption:"环境预检";tap=>{root.inspect(s.id,0);}}
                                     Action {width:104px;caption:"核对预约";tap=>{root.inspect(s.id,1);}}
-                                    Note {text:root.probe-id==s.id?root.probe-text:"按需读取微信首页";wrap:word-wrap;}
+                                    if !root.isolated && root.bound-alias!="" && s.at <= root.now: Action {
+                                        width:104px;caption:"核对发表";tap=>{root.lookup-publication(s.id);}
+                                    }
+                                    Note {text:root.probe-id==s.id?root.probe-text:"预约或通知详情可按需核验";wrap:word-wrap;}
                                 }
                                 if root.page==2 && s.can-recheck: Action {x:parent.width - 145px;y:35px;width:128px;active:true;caption:root.review-busy?"复验中…":"只读复验";tap=>{root.recheck(s.id);}}
                             }

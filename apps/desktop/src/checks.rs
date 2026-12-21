@@ -18,6 +18,49 @@ fn inspect(exe: &Path, base: &Path, op: &str, id: &str) -> Result<String> {
 }
 pub fn connect(ui: &Desktop, state: Rc<RefCell<State>>) {
     let weak = ui.as_weak();
+    let data = state.clone();
+    let result_ui = ui.as_weak();
+    ui.on_lookup_publication(move |id| {
+        let Some(ui) = result_ui.upgrade() else {
+            return;
+        };
+        if ui.get_isolated() || ui.get_review_busy() {
+            return;
+        }
+        let state = data.borrow();
+        let base = tasks::base(&state.workspace, &state.drafts, &id);
+        let alias = official::binding(&state.drafts);
+        let (Ok(base), Ok(Some(alias))) = (base, alias) else {
+            ui.set_probe_id(id);
+            ui.set_probe_text("请核对本地排期并绑定官方统计账号".into());
+            return;
+        };
+        ui.set_probe_id(id.clone());
+        ui.set_probe_text("正在查询官方发表记录…".into());
+        ui.set_review_busy(true);
+        let weak = ui.as_weak();
+        let id = id.to_string();
+        std::thread::spawn(move || {
+            let lookup = || -> Result<String> {
+                let exe = std::env::current_exe()?.with_file_name(CLI_NAME);
+                let output = Command::new(exe)
+                    .arg("--workspace")
+                    .arg(base)
+                    .args(["verify", "publication", &id, "--account", &alias])
+                    .output()?;
+                let report: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+                ensure!(report["id"] == id, "发表记录与稿件不匹配");
+                let status = report["status"].as_str().context("缺少发表核对状态")?;
+                Ok(format!("{status} · 手机排版、通知和送达待核实"))
+            };
+            let note =
+                lookup().unwrap_or_else(|_| "无法读取官方记录，请核对排期时间和接口权限".into());
+            let _ = weak.upgrade_in_event_loop(move |ui| {
+                ui.set_probe_text(note.into());
+                ui.set_review_busy(false);
+            });
+        });
+    });
     ui.on_inspect(move |key, action| {
         let ui = weak.unwrap();
         if ui.get_review_busy() {

@@ -24,6 +24,12 @@ pub enum Command {
         #[arg(long)]
         chrome_home: bool,
     },
+    /// Look up a publication via the official API without launching Chrome or updating tasks.
+    Publication {
+        id: String,
+        #[arg(long)]
+        account: String,
+    },
     /// Run a single check after the planned publication time.
     Run {
         id: String,
@@ -237,17 +243,50 @@ fn browser(j: &Job, url: &str, out: &Path) -> Result<Value> {
     ensure!(output.status.success(), "browser failed");
     Ok(serde_json::from_slice(&output.stdout)?)
 }
+fn lookup_publication(
+    account: &str,
+    task: &Task,
+    planned_at: i64,
+    lookup: impl FnOnce(&str, &str, i64) -> Result<Option<String>>,
+) -> (&'static str, Option<String>) {
+    match lookup(account, &task.title, planned_at) {
+        Ok(Some(url)) => ("匹配到官方发表记录", Some(url)),
+        Ok(None) => ("官方接口未找到对应记录", None),
+        Err(_) => ("官方接口不可用或记录不唯一", None),
+    }
+}
+
+fn publication_report(
+    task: &Task,
+    account: &str,
+    now: i64,
+    lookup: impl FnOnce(&str, &str, i64) -> Result<Option<String>>,
+) -> Result<Value> {
+    check_id(account)?;
+    let at = stamp(&task.at)?;
+    ensure!(now >= at, "尚未到计划发表时间");
+    let (status, url) = lookup_publication(account, task, at, lookup);
+    Ok(json!({
+        "id": task.id,
+        "source": "wechat-freepublish",
+        "status": status,
+        "checked_at": now,
+        "record_matched": url.is_some(),
+        "url": url,
+        "page": null,
+        "notification": null,
+        "delivery": null,
+        "complete": false
+    }))
+}
+
 fn observe(j: &Job, dir: &Path, out: &Path, manual: Option<&str>, now: i64) -> Result<Value> {
     let at = stamp(&j.task.at)?;
     let (status, url) = if let Some(url) = manual {
         ensure!(publication::public_url(url), "invalid public article URL");
         ("手动提供链接", Some(url.to_owned()))
     } else if let Some(account) = &j.account {
-        match publication::lookup(account, &j.task.title, at) {
-            Ok(Some(url)) => ("匹配到发表记录", Some(url)),
-            Ok(None) => ("未找到匹配记录", None),
-            Err(_) => ("接口不可用或记录不唯一", None),
-        }
+        lookup_publication(account, &j.task, at, publication::lookup)
     } else {
         ("缺少账号或公开链接", None)
     };
@@ -448,6 +487,13 @@ fn attempt(dir: &Path, j: &mut Job, now: i64, manual: Option<&str>, automatic: b
 }
 
 pub fn run(w: &Path, cmd: Command) -> Result<()> {
+    if let Command::Publication { id, account } = &cmd {
+        let now = OffsetDateTime::now_utc().unix_timestamp();
+        let report = publication_report(&plan(w, id)?, account, now, publication::lookup)?;
+        println!("{}", serde_json::to_string_pretty(&report)?);
+        ensure!(report["record_matched"] == true, "{}", report["status"]);
+        return Ok(());
+    }
     if let Command::Metrics { id } = &cmd {
         use sha2::{Digest, Sha256};
         let task = plan(w, id)?;
@@ -550,7 +596,9 @@ pub fn run(w: &Path, cmd: Command) -> Result<()> {
                 attempt(&dir, &mut job, now, None, true)?;
             }
         }
-        Command::Metrics { .. } | Command::Recheck { .. } => unreachable!(),
+        Command::Metrics { .. } | Command::Recheck { .. } | Command::Publication { .. } => {
+            unreachable!()
+        }
         Command::Schedule {
             id,
             article,
@@ -745,6 +793,33 @@ mod tests {
         run(w, Command::Due).unwrap();
         assert_eq!(load::<Job>(&job).unwrap().attempts, 1);
     }
+    #[test]
+    fn official_lookup_only_reports_its_own_evidence() -> Result<()> {
+        let task = fixture().task;
+        let at = stamp(&task.at)?;
+        let lookup = |_: &str, title: &str, time| {
+            assert_eq!(title, task.title);
+            assert_eq!(time, at);
+            Ok(Some("https://mp.weixin.qq.com/s/example".into()))
+        };
+        assert!(
+            publication_report(&task, "test", at - 1, |_, _, _| panic!("premature query")).is_err()
+        );
+        let report = publication_report(&task, "test", at + 300, lookup)?;
+        assert_eq!(report["record_matched"], true);
+        assert_eq!(report["complete"], false);
+        for key in ["page", "notification", "delivery"] {
+            assert!(report[key].is_null());
+        }
+        let failed = publication_report(&task, "test", at, |_, _, _| {
+            anyhow::bail!("private API error")
+        })?;
+        assert_eq!(failed["record_matched"], false);
+        assert!(failed["url"].is_null());
+        assert!(!failed.to_string().contains("private API error"));
+        Ok(())
+    }
+
     #[test]
     fn pending_recheck_never_updates_job() -> Result<()> {
         let t = tempfile::tempdir()?;
