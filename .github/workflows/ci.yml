@@ -31,6 +31,7 @@ jobs:
           python3 -B tools/verify/test_desktop_agent.py
           python3 -I -B apps/desktop/macos/test_maintenance.py
           python3 -I -B apps/desktop/macos/test_components.py
+          python3 -I -B apps/desktop/test_delivery.py
       - name: Exercise native Desktop on three synthetic articles
         run: |
           cargo build --locked --workspace

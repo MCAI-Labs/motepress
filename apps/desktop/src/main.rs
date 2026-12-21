@@ -19,6 +19,7 @@ mod calendar;
 mod checks;
 mod collector;
 mod daily;
+mod delivery;
 mod designer;
 mod desk;
 mod edition;
@@ -426,6 +427,7 @@ fn connect(ui: &Desktop, state: State) -> slint::Timer {
 
     assist::connect(ui);
     designer::connect(ui);
+    delivery::connect(ui, state.clone());
     panels::connect(ui, state.clone());
     operations::connect(ui, state.clone());
     if !ui.get_isolated() {

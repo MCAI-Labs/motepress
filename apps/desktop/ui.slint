@@ -177,7 +177,7 @@ export component Desktop inherits Window {
     changed page => {root.maintenance-ticket="";if root.page!=1 {root.flush();}root.agent-ticket="";
         root.confirm-op=-1;root.report="";
         if root.page==2 {root.maintain(10);}
-        if root.page==13 || root.page==14 {root.operate(5);}
+        root.can-submit=false;if root.page==13 || root.page==14 {root.delivery-repo="";root.delivery-commit="";root.operate(5);}
         if root.page==12 {root.notify-all=false;root.planned="";}
 
         root.message="";root.wx-ready=false;
@@ -235,6 +235,11 @@ export component Desktop inherits Window {
     in-out property<string> preset-json;
     in property<string> preset-status;
     callback customize(int);
+    callback delivery(int);
+    in-out property<string> delivery-repo;
+    in-out property<string> delivery-commit;
+    in-out property<bool> can-submit;
+    in property<bool> delivery-busy;
     in-out property<int> phone-width:390;
     in-out property<bool> fields;
     in-out property<bool> phone-dark;
@@ -419,10 +424,10 @@ export component Desktop inherits Window {
                     HorizontalLayout {height:42px;spacing:12px;
                         LineEdit {text <=> root.planned;placeholder-text:"YYYY-MM-DD HH:MM";edited(v)=>{root.confirm-op=-1;}}
                         Action {width:190px;caption:root.notify-all?"通知全部关注用户":"不发送群发通知";active:root.notify-all;tap=>{root.notify-all=!root.notify-all;root.confirm-op=-1;}}
-                        Action {width:130px;caption:"排期预检";active:true;tap=>{root.operate(0);}}
+                        Action {width:130px;caption:"排期预检";active:true;tap=>{root.can-submit=false;root.operate(0);}}
                     }
                     TextEdit {read-only:true;text:root.report;wrap:word-wrap;}
-                    if root.confirm-op==0: Action {caption:"确认导出本地交接包";active:true;tap=>{root.operate(4);}}
+                    if root.confirm-op==0: Action {caption:"确认导出本地交接包";active:true;tap=>{root.can-submit=false;root.operate(4);}}
                     HorizontalLayout {height:38px;spacing:8px;
                         for text[i] in ["环境预检","核对预约","任务状态","注册验收","移除验收"]: Action {caption:text;tap=>{root.inspect("",i);}}
                     }
@@ -441,14 +446,24 @@ export component Desktop inherits Window {
                         LineEdit {text <=> root.site;placeholder-text:"网站根地址 https://example.org/";edited(v)=>{root.confirm-op=-1;}}
                         LineEdit {text <=> root.summary;placeholder-text:"中文摘要";edited(v)=>{root.confirm-op=-1;}}
                         LineEdit {text <=> root.english;placeholder-text:"English summary";edited(v)=>{root.confirm-op=-1;}}
-                        Action {caption:"比较三渠道版本";active:true;tap=>{root.operate(1);}}
+                        Action {caption:"比较三渠道版本";active:true;tap=>{root.can-submit=false;root.operate(1);}}
                     }}
                     Card {VerticalLayout {padding:18px;spacing:10px;
-                        Label {text:"微信   /   GitHub   /   Zola";height:26px;font-weight:700;}
-                        HorizontalLayout {spacing:10px;Action {caption:root.page==13?"查看 README":"查看站点稿";tap=>{root.operate(3);}}Action {caption:"比较上个版本";tap=>{root.operate(2);}}}
+                        HorizontalLayout {height:36px;Label {text:"微信 / GitHub / Zola";font-weight:700;}Action {caption:"渠道报告";tap=>{root.delivery(4);}}}
+                        HorizontalLayout {spacing:10px;Action {caption:root.page==13?"查看 README":"查看站点稿";tap=>{root.can-submit=false;root.operate(3);}}Action {caption:"比较上个版本";tap=>{root.can-submit=false;root.operate(2);}}}
                         TextEdit {text:root.report;read-only:true;wrap:word-wrap;}
-                        if root.confirm-op>0: Action {active:true;caption:root.confirm-op==2?"确认回退本地版本":"确认应用到本地";tap=>{root.operate(4);}}
-                        Note {text:"仅生成本地文件，不推送、不部署、不写入微信。";height:26px;}
+                        if root.confirm-op>0: Action {active:true;caption:root.confirm-op==2?"确认回退本地版本":"确认应用到本地";tap=>{root.can-submit=false;root.operate(4);}}
+                        HorizontalLayout {height:36px;spacing:6px;
+                            LineEdit {placeholder-text:"目标 owner/repo";text <=> root.delivery-repo;edited(v)=>{root.can-submit=false;}}
+                            if root.page==14:Action {caption:"构建预览";tap=>{root.delivery(0);}}
+                            if !root.isolated:Action {caption:"比较远端";tap=>{root.delivery(1);}}
+                        }
+                        if !root.isolated:HorizontalLayout {height:36px;spacing:6px;
+                            LineEdit {placeholder-text:"提交 SHA";text <=> root.delivery-commit;}
+                            Action {caption:"查 CI 与部署";tap=>{root.delivery(3);}}
+                        }
+                        if root.can-submit:Action {caption:"确认推送到新分支 · "+root.delivery-repo;tap=>{root.delivery(2);}}
+                        Note {text:root.delivery-busy?"校验中，请等待结果":"仅推送已审阅的导出版本到新分支。不会合并或操作微信。";height:26px;}
                     }}
                 }
                 if root.page==11: Card {VerticalLayout {padding:28px;spacing:18px;
@@ -895,8 +910,8 @@ export component Desktop inherits Window {
                         Action {caption:root.slow?"每 30 秒刷新":"每 5 秒刷新";tap=>{root.slow=!root.slow;}}
                         ComboBox {width:120px;model:["360","390","430"];current-index:root.phone-width==360?0:root.phone-width==430?2:1;selected(v)=>{root.phone-width=v.to-float();}}
                         Action {caption:root.phone-dark?"手机深色":"手机浅色";tap=>{root.phone-dark=!root.phone-dark;}}
-                        Action {caption:"检查工作区";tap=>{root.operate(6);}}
-                        Action {caption:"保存偏好";active:true;tap=>{root.operate(7);}}
+                        Action {caption:"检查工作区";tap=>{root.can-submit=false;root.operate(6);}}
+                        Action {caption:"保存偏好";active:true;tap=>{root.can-submit=false;root.operate(7);}}
                     }
                     HorizontalLayout {spacing:10px;height:38px;
                         Note {text:"自动保存";width:74px;}
