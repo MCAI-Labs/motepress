@@ -204,6 +204,7 @@ impl State {
             } else {
                 "共享任务"
             };
+            let counters = self.feed.label(&title, &row.at);
             let details = format!(
                 "{origin} · {}   ·   自动 {} 次   ·   {}",
                 if row.next.is_empty() {
@@ -220,7 +221,7 @@ impl State {
                 fulltext: Default::default(),
                 group: Default::default(),
                 labels: Default::default(),
-                counters: self.feed.label(&title, &row.at).into(),
+                counters: counters.into(),
                 checked: row.checked.into(),
                 link_key: key.into(),
                 can_recheck,

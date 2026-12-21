@@ -507,7 +507,7 @@ export component Desktop inherits Window {
                         VerticalLayout {
                             width: parent.visible-width; spacing: root.page==2?8px:14px; alignment: start;
                             for s[i] in root.stories: Card {
-                                height: root.page==2?110px:root.page==0 && s.at!=""?190px:150px;
+                                height: root.page==2?132px:root.page==0 && s.at!=""?190px:150px;
                                 border-color: hit.has-hover ? #ff9047 : Colors.line;
                                 HorizontalLayout {
                                     padding:root.page==2?8px:17px; padding-bottom:root.page==2?8px:root.page==0 && s.at!=""?60px:17px; padding-right:root.page==2 && s.can-recheck?154px:17px; spacing: 17px;
@@ -524,6 +524,8 @@ export component Desktop inherits Window {
                                         }
                                         Label { text:s.title; font-size: 17px; font-weight: 700; wrap: word-wrap; }
                                         Note { text: root.page == 0 ? s.at + "   ·   " + s.check : s.check + "   ·   " + s.details; wrap:word-wrap;height:root.page==2?42px:26px; }
+                                        if root.page==2 && s.state=="已核对公开页": Note {text:s.counters;wrap:word-wrap;}
+
                                     }
                                 }
                                 hit := TouchArea { mouse-cursor: s.local ? pointer : default; clicked => { if s.local { root.choose(i); } } }

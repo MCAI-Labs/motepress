@@ -42,9 +42,10 @@ impl Feed {
                 let label = if let Some(v) = latest {
                     let finish = v["read_finish_rate"]
                         .as_f64()
+                        .filter(|n| (0.0..=1.0).contains(n))
                         .map_or("—".into(), |x| format!("{:.1}%", 100. * x));
                     format!(
-                        "阅读人数 {}   ·   完读率 {finish}   ·   截至 {}",
+                        "官方累计阅读人数 {}   ·   完读率 {finish}   ·   截至 {}",
                         official::num(&v["read_user"]),
                         v["stat_date"].as_str().unwrap_or_default()
                     )

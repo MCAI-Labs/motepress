@@ -179,16 +179,21 @@ fn metrics(r: &Value) -> String {
     }
     let mut fields = vec![];
     if let Some(n) = r["notification"]["notified"].as_u64() {
-        fields.push(format!("已通知 {n} 人"));
+        let at = r["notification"]["observed_at"]
+            .as_i64()
+            .map(clock)
+            .unwrap_or_else(|| "采样时间未知".into());
+        fields.push(format!("微信后台 {at} · 已通知 {n} 人"));
         if let Some(f) = r["notification"]["failed"].as_u64() {
             fields.push(format!("失败 {f} 人"));
         }
     }
-    if let Some(n) = r["home"]["reading"].as_u64() {
-        fields.push(format!("阅读 {n}"));
-    }
     if let Some(d) = r["delivery"]["delivered"].as_u64() {
-        fields.push(format!("送达 {d} 人"));
+        let at = r["delivery"]["observed_at"]
+            .as_i64()
+            .map(clock)
+            .unwrap_or_else(|| "采样时间未知".into());
+        fields.push(format!("送达记录 {at} · 送达 {d} 人"));
         if let Some(f) = r["delivery"]["failed"].as_u64() {
             fields.push(format!("送达失败 {f} 人"));
         }
@@ -438,7 +443,7 @@ fn notification_is_not_delivery() {
     assert!(
         label.contains("已通知 3 人")
             && label.contains("失败 0 人")
-            && label.contains("阅读 7")
+            && !label.contains("阅读 7")
             && label.contains("实际送达未核实")
     );
 }
