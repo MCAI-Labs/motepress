@@ -326,7 +326,11 @@ pub fn entry(root: &Path, library: &Path, id: String, now: &str) -> Result<Entry
             }
             match latest(root, &id) {
                 Err(_) => {
-                    check = "报告读取失败".into();
+                    if done {
+                        check = "报告读取失败".into();
+                    } else {
+                        delivery = "上次验收报告读取失败".into();
+                    }
                     review = true;
                 }
                 Ok(Some(r))
@@ -354,7 +358,11 @@ pub fn entry(root: &Path, library: &Path, id: String, now: &str) -> Result<Entry
                         || r["notification"]["failed"].as_u64().unwrap_or_default() > 0;
                 }
                 _ if done || attempts > 0 => {
-                    check = "缺少有效报告".into();
+                    if done {
+                        check = "缺少有效报告".into();
+                    } else {
+                        delivery = "上次验收缺少有效报告".into();
+                    }
                     review = true;
                 }
                 _ => {}
@@ -506,10 +514,13 @@ fn verification_state_across_midnight() -> Result<()> {
     evidence["page"] = json!({"identity":true});
     fs::write(report.join("report.json"), evidence.to_string())?;
     let stale = entry("2026-01-02 00:05")?;
-    assert_eq!(
-        (stale.state, stale.check.as_str()),
-        ("待核实", "缺少有效报告")
-    );
-    assert!(!is_pending_check(&stale.check));
+    assert_eq!((stale.state, stale.check.as_str()), ("待核实", "等待复查"));
+    assert!(stale.review && is_pending_check(&stale.check));
+    assert_eq!(stale.delivery, "上次验收缺少有效报告");
+    job["done"] = json!(true);
+    write_job(&job)?;
+    let finished = entry("2026-01-02 00:10")?;
+    assert_eq!(finished.check, "缺少有效报告");
+    assert!(!is_pending_check(&finished.check));
     Ok(())
 }
