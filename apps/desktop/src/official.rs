@@ -1,0 +1,584 @@
+//! Official statistics live in a separate store. Never write schedules or legacy reports.
+use super::*;
+use motepress_wechat::{SERIES, Statistics};
+use rusqlite::{Connection, params};
+use serde_json::Value;
+use time::{Date, Duration};
+
+fn yesterday() -> Date {
+    (time::OffsetDateTime::now_utc() + Duration::hours(8)).date() - Duration::DAY
+}
+fn dir(base: &Path) -> Result<PathBuf> {
+    let p = catalog::file(base, "analytics/official")?;
+    fs::create_dir_all(&p)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&p, fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(p)
+}
+fn db(base: &Path) -> Result<Connection> {
+    let p = dir(base)?;
+    let c = Connection::open(catalog::file(&p, "stats.sqlite3")?)?;
+    c.execute_batch("PRAGMA trusted_schema=OFF;
+ CREATE TABLE IF NOT EXISTS binding(id INTEGER PRIMARY KEY CHECK(id=1),account TEXT,app TEXT);
+ CREATE TABLE IF NOT EXISTS metrics(day TEXT,kind TEXT,data TEXT,PRIMARY KEY(day,kind));
+ CREATE TABLE IF NOT EXISTS legacy(article TEXT,stamp INTEGER,point TEXT,PRIMARY KEY(article,stamp));")?;
+    Ok(c)
+}
+fn bind(c: &mut Connection, base: &Path, account: &str, app: &str) -> Result<()> {
+    let tx = c.transaction()?;
+    tx.execute(
+        "INSERT OR IGNORE INTO binding VALUES(1,?,?)",
+        params![account, app],
+    )?;
+    ensure!(
+        tx.query_row(
+            "SELECT app=? AND account=? FROM binding",
+            params![app, account],
+            |r| r.get::<_, bool>(0)
+        )?,
+        "账号不匹配，请使用独立目录"
+    );
+    let old = catalog::file(base, "analytics/history.json")?;
+    if old.exists() {
+        let v: Value = serde_json::from_slice(&catalog::bytes(base, "analytics/history.json")?)?;
+        for (id, row) in v.as_object().context("invalid history")? {
+            for (t, p) in row["samples"].as_object().context("invalid samples")? {
+                tx.execute(
+                    "INSERT OR IGNORE INTO legacy VALUES(?,?,?)",
+                    params![id, t.parse::<i64>()?, p.to_string()],
+                )?;
+            }
+        }
+    }
+    tx.commit()?;
+    Ok(())
+}
+fn save(c: &Connection, date: Date, kind: &str, v: Value) -> Result<()> {
+    ensure!(v["is_delay"].as_bool() != Some(true), "{kind} 数据延迟");
+    let mut rows = v["list"].as_array().context("缺少统计列表")?.clone();
+    if rows.is_empty()
+        && c.query_row(
+            "SELECT EXISTS(SELECT 1 FROM metrics WHERE day=? AND kind=? AND data!='[]')",
+            params![date.to_string(), kind],
+            |r| r.get::<_, bool>(0),
+        )?
+    {
+        anyhow::bail!("空响应，已保留上次统计");
+    }
+    for r in &mut rows {
+        ensure!(r["ref_date"] == date.to_string(), "日期不匹配");
+        if kind == "getarticletotaldetail" {
+            ensure!(
+                r["detail_list"].is_array() && r["title"].is_string(),
+                "无效的文章详情"
+            );
+        }
+        // Public URLs aren't needed and may carry tracking parameters.
+        r.as_object_mut()
+            .context("invalid row")?
+            .remove("content_url");
+    }
+    c.execute(
+        "INSERT OR REPLACE INTO metrics VALUES(?,?,?)",
+        params![date.to_string(), kind, serde_json::to_string(&rows)?],
+    )?;
+    Ok(())
+}
+fn collect(
+    c: &Connection,
+    end: Date,
+    days: i64,
+    mut fetch: impl FnMut(&str, &str) -> Result<Value>,
+) -> Result<()> {
+    let mut errors = vec![];
+    // Refresh known publication dates while their cumulative metrics can still change.
+    for n in 0..30 {
+        let date = end - Duration::days(n);
+        for kind in SERIES {
+            let day = date.to_string();
+            if n>=days && (kind!="getarticletotaldetail" || !c.query_row("SELECT EXISTS(SELECT 1 FROM metrics WHERE day=? AND kind=? AND data!='[]')",params![day,kind],|r|r.get::<_,bool>(0))?) {continue;}
+            let result = fetch(kind, &day).and_then(|v| {
+                if v["is_delay"].as_bool() == Some(true) {
+                    std::thread::sleep(std::time::Duration::from_secs(5));
+                    save(c, date, kind, fetch(kind, &day)?)
+                } else {
+                    save(c, date, kind, v)
+                }
+            });
+            if let Err(e) = result {
+                errors.push(format!("{day} {kind} {e}"));
+            }
+        }
+    }
+    ensure!(
+        errors.is_empty(),
+        "部分统计未更新（{} 项） · {}",
+        errors.len(),
+        errors[0]
+    );
+    Ok(())
+}
+pub fn sync(base: &Path, account: Option<&str>, days: i64) -> Result<()> {
+    ensure!((1..=30).contains(&days), "只支持 1–30 天");
+    let p = dir(base)?;
+    let f = fs::File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(catalog::file(&p, "sync.lock")?)?;
+    f.try_lock().context("同步进行中")?;
+    let mut c = db(base)?;
+    let alias = match account {
+        Some(a) => a.to_owned(),
+        None => c
+            .query_row("SELECT account FROM binding", [], |r| r.get(0))
+            .context("请先用 --stats-account 绑定统计账号")?,
+    };
+    let end = yesterday();
+    let result = (|| -> Result<()> {
+        let (api, app) = Statistics::connect(&alias)?;
+        bind(&mut c, base, &alias, &app)?;
+        let result = collect(&c, end, days, |k, d| api.day(k, d));
+        for span in [1, 7, 30] {
+            report(&c, end, span, Some(&p))?;
+        }
+        result
+    })();
+    let status = match &result {
+        Ok(_) => "OK".to_owned(),
+        Err(e) => format!("ERROR {e}"),
+    };
+    daily::atomic(
+        &catalog::file(&p, "status.txt")?,
+        format!(
+            "{} {status}",
+            catalog::clock(time::OffsetDateTime::now_utc().unix_timestamp())
+        )
+        .as_bytes(),
+    )?;
+    result
+}
+fn num(v: &Value) -> String {
+    v.as_u64().map_or("—".into(), |n| n.to_string())
+}
+fn clean(s: &str) -> String {
+    let mut v = s.replace(['\r', '\n', '\t', '|'], " ");
+    if v.trim_start().starts_with(['=', '+', '-', '@']) {
+        v.insert(0, '\'');
+    }
+    v
+}
+fn csv(rows: &[Vec<String>]) -> String {
+    rows.iter()
+        .map(|r| {
+            r.iter()
+                .map(|s| format!("\"{}\"", clean(s).replace('"', "\"\"")))
+                .collect::<Vec<_>>()
+                .join(",")
+        })
+        .collect::<Vec<_>>()
+        .join("\r\n")
+}
+type Rows = BTreeMap<(String, String), Vec<Value>>;
+fn total(list: Option<&Vec<Value>>, k: &str) -> String {
+    match list {
+        None => "—".into(),
+        Some(a) => a
+            .iter()
+            .map(|r| r[k].as_u64())
+            .sum::<Option<u64>>()
+            .map_or("—".into(), |n| n.to_string()),
+    }
+}
+fn source(v: &Value) -> String {
+    v["read_user_source"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|s| s["user_count"].as_u64().unwrap_or(0) > 0)
+        .map(|s| {
+            format!(
+                "{} {}",
+                clean(s["scene_desc"].as_str().unwrap_or("其他")),
+                num(&s["user_count"])
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+pub struct Summary {
+    pub sections: Vec<StatsRow>,
+    pub text: String,
+    pub bars: Vec<ReadingBar>,
+}
+fn report(c: &Connection, end: Date, span: i64, out: Option<&Path>) -> Result<Summary> {
+    let start = end - Duration::days(span - 1);
+    let mut q =
+        c.prepare("SELECT day,kind,data FROM metrics WHERE day BETWEEN ? AND ? ORDER BY day DESC")?;
+    let mut data = Rows::new();
+    let mut rows = q.query(params![
+        (start - Duration::days(30)).to_string(),
+        end.to_string()
+    ])?;
+    while let Some(r) = rows.next()? {
+        data.insert(
+            (r.get(0)?, r.get(1)?),
+            serde_json::from_str(&r.get::<_, String>(2)?)?,
+        );
+    }
+    let mut text = format!(
+        "微信官方统计   {start} 至 {end}   ·   北京时间   ·   缺采记为 —，跨日人数不相加\n"
+    );
+    let mut table = vec![
+        vec![
+            "日期",
+            "阅读人数",
+            "分享",
+            "点赞",
+            "在看",
+            "收藏",
+            "留言",
+            "新增关注",
+            "取消关注",
+            "累计关注",
+            "阅读来源",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect(),
+    ];
+    let mut trend = vec![];
+    for n in 0..span {
+        let d = (end - Duration::days(n)).to_string();
+        let get = |k: &str| data.get(&(d.clone(), k.into()));
+        let b = &get("getbizsummary")
+            .and_then(|v| v.first())
+            .unwrap_or(&Value::Null)["detail"];
+        let users = get("getusersummary");
+        let mut line = vec![d.clone()];
+        for k in [
+            "read_user",
+            "share_user",
+            "like_user",
+            "zaikan_user",
+            "collection_user",
+            "comment_count",
+        ] {
+            line.push(num(&b[k]));
+        }
+        line.extend([
+            total(users, "new_user"),
+            total(users, "cancel_user"),
+            total(get("getusercumulate"), "cumulate_user"),
+            source(b),
+        ]);
+        trend.push((d, line[1].clone()));
+        table.push(line);
+    }
+    let max = trend
+        .iter()
+        .filter_map(|(_, v)| v.parse::<u64>().ok())
+        .max()
+        .unwrap_or(1)
+        .max(1);
+    let bars = trend
+        .into_iter()
+        .rev()
+        .map(|(d, v)| ReadingBar {
+            stamp: d[5..].into(),
+            ratio: v.parse::<u64>().unwrap_or(0) as f32 / max as f32,
+            amount: v.into(),
+            source: "官方".into(),
+        })
+        .collect();
+    let mut articles = vec![
+        vec![
+            "文章",
+            "发表日期",
+            "统计截至",
+            "阅读人数",
+            "完读率",
+            "分享",
+            "点赞",
+            "在看",
+            "收藏",
+            "留言",
+            "阅读后关注",
+            "阅读来源",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect(),
+    ];
+    for ((day, k), list) in data.iter().rev() {
+        if k != "getarticletotaldetail" {
+            continue;
+        }
+        for r in list {
+            if let Some(v) = r["detail_list"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|v| {
+                    v["stat_date"].as_str().is_some_and(|d| {
+                        d >= start.to_string().as_str() && d <= end.to_string().as_str()
+                    })
+                })
+                .max_by_key(|v| v["stat_date"].as_str())
+            {
+                let mut line = vec![
+                    clean(r["title"].as_str().unwrap_or("")),
+                    day.clone(),
+                    v["stat_date"].as_str().unwrap_or_default().into(),
+                    num(&v["read_user"]),
+                    v["read_finish_rate"]
+                        .as_f64()
+                        .map_or("—".into(), |f| format!("{:.1}%", 100. * f)),
+                ];
+                for key in [
+                    "share_user",
+                    "like_user",
+                    "zaikan_user",
+                    "collection_user",
+                    "comment_count",
+                    "read_subscribe_user",
+                ] {
+                    line.push(num(&v[key]));
+                }
+                line.push(source(v));
+                articles.push(line);
+            }
+        }
+    }
+    let mut by_id = BTreeMap::new();
+    for ((_, kind), list) in &data {
+        if kind == "getarticletotaldetail" {
+            for item in list {
+                by_id.insert(
+                    item["msgid"].to_string(),
+                    clean(item["title"].as_str().unwrap_or("")),
+                );
+            }
+        }
+    }
+    let mut per_day = BTreeMap::new();
+    for ((day, kind), list) in &data {
+        if day < &start.to_string()
+            || !matches!(kind.as_str(), "getarticleread" | "getarticleshare")
+        {
+            continue;
+        }
+        for item in list {
+            let id = item["msgid"].to_string();
+            let entry = per_day.entry((day, id.clone())).or_insert_with(|| {
+                vec![
+                    day.clone(),
+                    by_id.get(&id).cloned().unwrap_or(id),
+                    "—".into(),
+                    "—".into(),
+                ]
+            });
+            if kind == "getarticleread" {
+                entry[2] = num(&item["detail"]["read_user"]);
+            } else {
+                entry[3] = num(&item["detail"]["share_user"]);
+            }
+        }
+    }
+    let mut daily = vec![vec![
+        "日期".into(),
+        "文章".into(),
+        "阅读人数".into(),
+        "分享人数".into(),
+    ]];
+    daily.extend(per_day.into_values().rev());
+    let mut sections = vec![];
+    for (name, lines) in [
+        ("文章累计数据（区间内最后一条）", &articles),
+        ("账号每日数据", &table),
+        ("单篇每日数据", &daily),
+    ] {
+        text.push_str(&format!("\n## {name}\n\n"));
+        sections.push(StatsRow {
+            title: name.into(),
+            header: true,
+            ..Default::default()
+        });
+        for (i, line) in lines.iter().enumerate() {
+            text.push_str(&format!("| {} |\n", line.join(" | ")));
+            if i == 0 {
+                text.push_str(&format!("|{}\n", " --- |".repeat(line.len())));
+                continue;
+            }
+            let fields = lines[0]
+                .iter()
+                .zip(line)
+                .skip(1)
+                .filter(|(_, v)| !v.is_empty())
+                .map(|(k, v)| format!("{k} {v}"))
+                .collect::<Vec<_>>();
+            sections.push(StatsRow {
+                title: line[0].as_str().into(),
+                detail: fields.join("   ·   ").into(),
+                header: false,
+            });
+        }
+        if lines.len() == 1 {
+            sections.push(StatsRow {
+                title: "暂无数据".into(),
+                ..Default::default()
+            });
+            text.push_str("暂无数据\n");
+        }
+    }
+    if let Some(p) = out {
+        let stem = format!("{end}-{span}d");
+        for (suffix, content) in [
+            ("md", text.clone()),
+            ("account.csv", csv(&table)),
+            ("articles.csv", csv(&articles)),
+            ("daily.csv", csv(&daily)),
+        ] {
+            daily::atomic(
+                &catalog::file(p, &format!("{stem}.{suffix}"))?,
+                content.as_bytes(),
+            )?;
+        }
+    }
+    Ok(Summary {
+        text,
+        bars,
+        sections,
+    })
+}
+pub(super) fn view(ui: &Desktop, base: &Path) {
+    let get = || -> Result<Summary> {
+        let p = catalog::file(base, "analytics/official/stats.sqlite3")?;
+        ensure!(p.is_file(), "首次同步请填写钥匙串账号别名");
+        let c = Connection::open_with_flags(p, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        report(&c, yesterday(), ui.get_official_days().into(), None)
+    };
+    match get() {
+        Ok(s) => {
+            ui.set_official_text(s.text.lines().next().unwrap_or_default().into());
+            ui.set_stat_rows(model(s.sections));
+            ui.set_official_bars(model(s.bars));
+        }
+        Err(e) => {
+            ui.set_stat_rows(ModelRc::default());
+            ui.set_official_bars(ModelRc::default());
+            ui.set_official_text(e.to_string().into());
+        }
+    }
+}
+pub fn connect(ui: &Desktop, base: PathBuf) {
+    let weak = ui.as_weak();
+    ui.on_official(move |days| {
+        let ui = weak.unwrap();
+        if days > 0 {
+            ui.set_official_days(days);
+            view(&ui, &base);
+            return;
+        }
+        if ui.get_sync_busy() {
+            return;
+        }
+        let account = ui.get_stats_alias().to_string();
+        let path = base.clone();
+        let weak = ui.as_weak();
+        ui.set_sync_busy(true);
+        ui.set_sync_note("同步中…".into());
+        let days = i64::from(ui.get_official_days());
+        std::thread::spawn(move || {
+            let result = sync(
+                &path,
+                (!account.is_empty()).then_some(account.as_str()),
+                days,
+            );
+            let _ = weak.upgrade_in_event_loop(move |ui| {
+                ui.set_sync_busy(false);
+                ui.set_sync_note(match result {
+                    Ok(_) => "已导出至副本目录 analytics/official".into(),
+                    Err(e) => e.to_string().into(),
+                });
+                view(&ui, &path);
+            });
+        });
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use time::macros::date;
+
+    #[test]
+    fn migration_binding_and_exclusive_writer() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let base = temp.path();
+        let mut c = db(base)?;
+        let old = base.join("analytics/history.json");
+        let bytes = br#"{"example":{"samples":{"12":{"reading":7}}}}"#;
+        fs::write(&old, bytes)?;
+        bind(&mut c, base, "test", "first")?;
+        bind(&mut c, base, "test", "first")?;
+        assert!(bind(&mut c, base, "test", "second").is_err());
+        assert_eq!(
+            c.query_row("SELECT count(*) FROM legacy", [], |r| r.get::<_, i64>(0))?,
+            1
+        );
+        assert_eq!(fs::read(&old)?, bytes);
+        let guard = fs::File::create(dir(base)?.join("sync.lock"))?;
+        guard.try_lock()?;
+        assert!(
+            sync(base, None, 1)
+                .unwrap_err()
+                .to_string()
+                .contains("进行中")
+        );
+        Ok(())
+    }
+    #[test]
+    fn retries_and_distinct_metrics() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let base = tmp.path();
+        let c = db(base)?;
+        let d = date!(2026 - 01 - 01);
+        let row = json!({"ref_date":"2026-01-01","detail":{"read_user":0}});
+        let v = json!({"list":[row]});
+        save(&c, d, "getbizsummary", v.clone())?;
+        assert!(save(&c, d, "getbizsummary", json!({"is_delay":true,"list":[]})).is_err());
+        assert!(collect(&c, d, 1, |_, _| anyhow::bail!("offline")).is_err());
+        let a = report(&c, d, 7, None)?;
+        assert_eq!(a.bars[6].amount, "0");
+        assert_eq!(a.bars[0].amount, "—");
+        for _ in 0..2 {
+            collect(&c, d, 1, |k, _| {
+                Ok(match k {
+                    "getbizsummary" => v.clone(),
+                    "getarticletotaldetail" => {
+                        json!({"list":[{"msgid":"1","ref_date":"2026-01-01","title":"=test","detail_list":[{"stat_date":"2026-01-01","read_user":4,"read_finish_rate":0.25}]}]})
+                    }
+                    _ => json!({"list":[]}),
+                })
+            })?;
+        }
+        assert_eq!(
+            c.query_row("SELECT count(*) FROM metrics", [], |r| r.get::<_, i64>(0))?,
+            6
+        );
+        for days in [1, 7, 30] {
+            let r = report(&c, d, days, Some(base))?;
+            assert!(r.text.contains("25.0%"));
+            assert!(
+                fs::read_to_string(base.join(format!("{d}-{days}d.articles.csv")))?
+                    .contains("'=test")
+            );
+        }
+        Ok(())
+    }
+}

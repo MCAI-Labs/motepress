@@ -1,6 +1,7 @@
 import { ComboBox, LineEdit, ScrollView, TextEdit, Palette, AboutSlint } from "std-widgets.slint";
 
 export struct Story {group:string,labels:string, link-key:string, checked:string, counters:string, can-recheck:bool, draft-title:string, next:string,channels:string,section:string, id:string, title:string, cover:image, at:string, check:string, details:string, state:string, local:bool, review:bool }
+export struct StatsRow { title:string, detail:string, header:bool }
 export struct ReadingBar { stamp:string, amount:string, ratio:float, source:string }
 export struct Trend { title:string, value:string, growth:string, notice:string, review:string, bars:[ReadingBar] }
 export struct Daily { day:string, summary:string, rows:[Trend] }
@@ -185,6 +186,14 @@ export component Desktop inherits Window {
     changed day-index => {if root.span>1 {root.period(root.reports[root.day-index].day,root.span);}}
     in-out property<string> asset-query;
     in-out property<string> asset-filter:"全部";
+    callback official(int);
+    in-out property<int> official-days:7;
+    in property<string> official-text;
+    in property<[StatsRow]> stat-rows;
+    in property<[ReadingBar]> official-bars;
+    in-out property<string> stats-alias;
+    in property<bool> sync-busy;
+    in property<string> sync-note;
     in property<bool> report-error;
     in-out property<int> day-index:0;
     in property<[int]> published;
@@ -230,11 +239,11 @@ export component Desktop inherits Window {
             width:200px;background:#102640;
             VerticalLayout {
                 padding:14px;spacing:2px;
-                for item[i] in ["工作台","今日概览","发布日历","任务中心","运营日报","内容管理","文章库","创作室","素材库","模板中心","发布管理","微信公众号","GitHub","Zola"]: Rectangle {
-                    property<int> dest:[-1,4,0,2,15,-1,5,1,9,8,-1,11,13,14][i];
+                for item[i] in ["工作台","今日概览","发布日历","任务中心","运营分析","内容管理","文章库","创作室","素材库","模板中心","发布管理","微信公众号","GitHub","Zola"]: Rectangle {
+                    property<int> dest:[-1,4,0,2,17,-1,5,1,9,8,-1,11,13,14][i];
                     height:dest==-1?29px:34px;
                     if dest==-1: Note {text:item;x:12px;color:#91a9c5;font-weight:700;}
-                    if dest!=-1: Action {rail:true;caption:"   "+item;active:root.page==parent.dest || (parent.dest==11 && root.page==12)||(parent.dest==1 && root.page==10);tap=>{root.page=parent.dest;}}
+                    if dest!=-1: Action {rail:true;caption:"   "+item;active:root.page==parent.dest || (parent.dest==11 && root.page==12)||(parent.dest==1 && root.page==10);tap=>{root.page=parent.dest;if(root.page==17){root.official(root.official-days);}}}
                 }
                 Rectangle {}
                 Action {caption:"服务与备份";rail:true;active:root.page==16;tap=>{root.page=16;}}
@@ -246,8 +255,8 @@ export component Desktop inherits Window {
             padding:22px;spacing:12px;
             HorizontalLayout {
                 height:46px;spacing:14px;
-                Label {text:root.page==16?"服务与备份":root.page==15?"运营日报":root.page==4?root.greeting:root.page==13?"GitHub   /   教程":root.page==14?"Zola   /   技术网站":root.page==12?"排期与验收交接":root.page==9?"素材库与封面":root.page==10?"版本历史":root.page==11?"微信公众号":root.page==8?"模板中心":root.page==5?"文章库":root.page==6?"本地新稿":root.page==7?"系统设置":root.page==0?"发布日历":root.page==2?"任务中心 · 自动验收":root.page==3?"关于 MotePress":root.headline;font-size:25px;font-weight:800;}
-                if root.page==4: Action {caption:root.report-error?"日报异常":"运营日报  ›";width:116px;tap=>{root.page=15;}}
+                Label {text:root.page==16?"服务与备份":root.page==17?"运营分析":root.page==15?"历史快照":root.page==4?root.greeting:root.page==13?"GitHub   /   教程":root.page==14?"Zola   /   技术网站":root.page==12?"排期与验收交接":root.page==9?"素材库与封面":root.page==10?"版本历史":root.page==11?"微信公众号":root.page==8?"模板中心":root.page==5?"文章库":root.page==6?"本地新稿":root.page==7?"系统设置":root.page==0?"发布日历":root.page==2?"任务中心 · 自动验收":root.page==3?"关于 MotePress":root.headline;font-size:25px;font-weight:800;}
+                if root.page==4: Action {caption:root.report-error?"日报异常":"运营分析  ›";width:116px;tap=>{root.page=17;root.official(root.official-days);}}
                 if root.page==1: Action {caption:"写作工具";width:94px;active:root.tools;tap=>{root.tools=!root.tools;if !root.tools {root.syntax=false;}}}
  if root.page==1: Action {caption:root.writing?"退出专注":"专注";width:94px;tap=>{root.writing=!root.writing;}}
  if root.page==1: Action {caption:"版本历史";width:108px;tap=>{root.page=10;}}
@@ -478,10 +487,44 @@ export component Desktop inherits Window {
                 }
                 Rectangle {}
             }
+            if root.page==17:VerticalLayout {
+                spacing:12px;
+                HorizontalLayout {height:38px;spacing:8px;
+                    for d in [1,7,30]:Action {caption:d==1?"日报":d==7?"周报 · 7天":"月报 · 30天";active:root.official-days==d;tap=>{root.official(d);}}
+                    Rectangle {}
+                    Action {caption:"历史快照";tap=>{root.page=15;}}
+                    LineEdit {width:155px;placeholder-text:"钥匙串账号别名";text<=>root.stats-alias;}
+                    Action {caption:root.sync-busy?"同步中…":"同步并导出";active:true;tap=>{root.official(0);}}
+                }
+                Note {text:root.sync-note==""?"仅查询官方 API · 首次填写账号别名，后续留空沿用 · 自动生成 Markdown 和 CSV":root.sync-note;height:28px;}
+                Card {height:178px;VerticalLayout {padding:14px;spacing:5px;
+                    Label {text:"每日阅读人数    /    微信官方统计";font-weight:700;}
+                    HorizontalLayout {spacing:3px;
+                        for b[i] in root.official-bars:VerticalLayout {
+                            alignment:end;
+                            Note {text:b.amount;horizontal-alignment:center;}
+                            Rectangle {height:b.ratio * 78px;background:#fa9149;border-radius:3px;}
+                            Note {text:root.official-days>7?Math.mod(i,5)==0?b.stamp:"":b.stamp;horizontal-alignment:center;font-size:11px;}
+                        }
+                    }
+                }}
+                Note {text:root.official-text;height:24px;}
+                ScrollView {horizontal-scrollbar-policy:always-off;VerticalLayout {width:parent.visible-width;alignment:start;spacing:6px;
+                    for item in root.stat-rows:Rectangle {
+                        height:item.header?34px:max(50px,details.preferred-height + 24px);
+                        background:item.header?transparent:Colors.surface;border-radius:8px;
+                        HorizontalLayout {padding-left:14px;padding-right:14px;spacing:14px;
+                            Label {text:item.title;width:item.header?330px:208px;font-weight:700;color:item.header?Colors.accent:Colors.ink;wrap:word-wrap;}
+                            details:=Note {text:item.detail;wrap:word-wrap;horizontal-stretch:1;}
+                        }
+                    }
+                }}
+
+            }
             if root.page == 15: VerticalLayout {
                 spacing:12px;
                 if root.report-error: Note {text:"日报存储异常，保留上次记录。请检查副本目录。";height:28px;color:Colors.accent;}
-                if root.reports.length==0: Note {text:"暂无日报。请在 macOS 工作空间启用已发布文章同步。";}
+                if root.reports.length==0: Note {text:"暂无日报。尚未导入旧版快照。";}
                 if root.reports.length>0: VerticalLayout {
                     spacing:12px;
                     HorizontalLayout {height:40px;spacing:10px;
@@ -593,8 +636,8 @@ export component Desktop inherits Window {
             }
             if root.page==16:VerticalLayout {spacing:12px;
  Card {height:160px;VerticalLayout {padding:16px;spacing:8px;
- Label {text:"后台采集    /    macOS     ·     桌面版 v"+root.build-version;font-weight:700;}
- Note {text:root.feed-status+"    ·    采集与自动验收独立运行，权限检查请使用发布日历的环境预检";}
+ Label {text:"微信官方统计    /    macOS     ·     桌面版 v"+root.build-version;font-weight:700;}
+ Note {text:"每天本地时间 09:00 · 仅同步截至北京时间昨日的数据 · 与旧采集和验收服务独立";}
  HorizontalLayout {spacing:10px;for label[i] in ["状态与日志","安装采集","启动采集","暂停采集"]:Action {caption:label;active:i==0;tap=>{root.maintain(i);}}}
  }}
  Card {height:172px;VerticalLayout {padding:16px;spacing:8px;

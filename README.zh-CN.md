@@ -8,7 +8,7 @@
 
 微信原创稿已在标题下显示作者时，运行 `cargo run --locked -- draft examples/paper-letter.md --native-author --avatar examples/diamond.png`。正文顶栏保留头像、品牌和期号，强调字跟随正文配色。[查看合成示例 HTML](docs/previews/paper-letter.html)。
 
-**v0.8.29** [桌面工作区](apps/desktop/README.md) · 新增统一任务中心、采集服务管理、跨日趋势、文章分类、写作工具、封面裁剪与独立备份恢复。
+**v0.8.35** [桌面工作区](apps/desktop/README.md) · 微信官方统计、SQLite、历史快照保留、阅读与粉丝分析、日报与滚动周月报。macOS 首次运行 `motepress-desktop --collect-daily --workspace ROOT --drafts COPIES --stats-account ALIAS --stats-days 7`，ALIAS 仅为钥匙串账号别名。
 
 **v0.8.22** [独立桌面工作区](apps/desktop/README.md) · 直接读取本地文章库，可调自动保存延时，支持工作区异常提醒与可选 macOS 系统通知。Web Studio 保留源码并进入维护模式。
 

@@ -1,5 +1,4 @@
 """Local maintenance. No remote credentials, browser commands or scheduler edits."""
-import datetime
 import hashlib
 import json
 import os
@@ -101,7 +100,7 @@ def version_of(exe):
 
 
 def service(op, exe, workspace, drafts, home, run=control):
-    label = "org.mcai-labs.motepress.analytics"
+    label = "org.mcai-labs.motepress.official"
     folder = home / "Library/LaunchAgents"
     plist = folder / (label + ".plist")
     domain = "gui/%d" % os.getuid()
@@ -128,7 +127,7 @@ def service(op, exe, workspace, drafts, home, run=control):
     if op == "start":
         check(not loaded and run("bootstrap", domain, str(plist)).returncode == 0, "无法启动或已启动")
         check(run("print", target).returncode == 0, "未确认加载")
-        return "已加载，首次采样结果请刷新查看"
+        return "已加载，每日 09:00 同步"
     if op == "stop":
         check(loaded and "state = running" not in probe.stdout, "代理未加载或正在采集")
         check(run("bootout", target).returncode == 0, "停用失败")
@@ -169,16 +168,12 @@ def main(args):
             if op != "status":
                 raise
             note = "代理与当前工作区不匹配或无法读取，请核对版本与路径"
-        now = datetime.datetime.now()
-        next_run = now.replace(second=0, microsecond=0) + datetime.timedelta(minutes=15-now.minute % 15)
-        note += "\n下个计划时段 " + next_run.strftime("%H:%M") + " · 仅加载时有效"
-        log = drafts / "analytics" / "collection.log"
-        if not log.parent.is_symlink() and not log.is_symlink() and log.is_file():
-            with log.open("rb") as f:
-                f.seek(max(0, log.stat().st_size-2048))
-                events = [l for l in f.read().decode(errors="ignore").splitlines()
-                          if re.fullmatch(r"[0-9 :\-]+ (OK|ERROR|SKIP)", l)]
-            note += "\n" + "\n".join(events[-4:])
+        note += "\n计划每天 09:00 · 本机时区 · 仅加载时有效"
+        status = drafts / "analytics/official/status.txt"
+        if not any(p.is_symlink() for p in (status, status.parent, status.parent.parent)) and status.is_file():
+            note += "\n最近同步 " + status.read_text()[:240]
+        else:
+            note += "\n请先在运营分析绑定账号并同步"
     print(json.dumps([note, [p.name for p in snapshots(vault)]]))
 
 

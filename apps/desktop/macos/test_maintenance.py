@@ -33,7 +33,7 @@ class Maintenance(unittest.TestCase):
             self.assertIn(cmd, ["bootstrap", "bootout"])
             self.loaded = cmd == "bootstrap"
             return SimpleNamespace(returncode=0)
-        self.plist = self.home/"Library/LaunchAgents/org.mcai-labs.motepress.analytics.plist"
+        self.plist = self.home/"Library/LaunchAgents/org.mcai-labs.motepress.official.plist"
         return ns["service"](op, self.exe, self.root, self.drafts, self.home, fake)
 
     def test_service(self):

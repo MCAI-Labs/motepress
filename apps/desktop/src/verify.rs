@@ -490,6 +490,10 @@ pub fn snapshot(ui: &Desktop, out: PathBuf) -> Result<()> {
     slint::Timer::single_shot(Duration::from_millis(700), move || {
         if let Some(ui) = weak.upgrade() {
             let _ = capture(&ui, &target, "checks");
+            if !ui.get_official_text().is_empty() {
+                ui.set_page(17);
+                let _ = capture(&ui, &target, "official");
+            }
         }
         let _ = slint::quit_event_loop();
     });

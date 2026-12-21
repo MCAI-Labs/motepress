@@ -12,13 +12,13 @@ def agent(binary, workspace, drafts):
             or output == root or root in output.parents):
         raise ValueError("expected packaged Desktop, verification workspace and separate drafts")
     return dict(
-        Label="org.mcai-labs.motepress.analytics",
+        Label="org.mcai-labs.motepress.official",
         ProgramArguments=[str(exe), "--collect-daily", "--workspace", str(root),
                           "--drafts", str(output)],
         WorkingDirectory=str(output),
         EnvironmentVariables=dict(HOME=str(Path.home()), PATH="/usr/bin:/bin"),
-        RunAtLoad=True,
-        StartCalendarInterval=[dict(Minute=m) for m in (0, 15, 30, 45)],
+        RunAtLoad=False,
+        StartCalendarInterval=dict(Hour=9, Minute=0),
         ProcessType="Background",
         Umask=0o077,
     )

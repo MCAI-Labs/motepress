@@ -26,8 +26,8 @@ pub fn connect(ui: &Desktop, state: Rc<RefCell<State>>) {
             ui.set_maintenance_ticket(ticket.into());
             let prompt = [
                 "",
-                "安装采集代理（不覆盖已有配置）",
-                "启动采集，可能立即只读访问微信首页",
+                "安装官方统计服务，请先绑定账号",
+                "启动每日官方统计服务",
                 "暂停采集至下次登录",
                 "备份稿件、素材、任务、回执及打包程序（含私人数据）",
                 "",
@@ -42,8 +42,11 @@ pub fn connect(ui: &Desktop, state: Rc<RefCell<State>>) {
             return;
         }
         let s = state.borrow();
-        if matches!(action, 1..=3) && !s.feed.background {
-            ui.set_result_text("请使用启用 background_daily 的独立采集配置".into());
+        if matches!(action, 1 | 2)
+            && !catalog::file(&s.drafts, "analytics/official/stats.sqlite3")
+                .is_ok_and(|p| p.is_file())
+        {
+            ui.set_result_text("请先在运营分析绑定账号并同步".into());
             return;
         }
         let args = [s.workspace.clone(), s.library.clone(), s.drafts.clone()];

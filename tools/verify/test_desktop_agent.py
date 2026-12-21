@@ -25,8 +25,8 @@ class AgentTest(unittest.TestCase):
             cfg = plistlib.loads(plistlib.dumps(agent(exe, checks, drafts)))
             self.assertEqual(cfg["ProgramArguments"], [
                 str(exe), "--collect-daily", "--workspace", str(checks), "--drafts", str(drafts)])
-            self.assertEqual(cfg["StartCalendarInterval"], [dict(Minute=i) for i in range(0, 60, 15)])
-            self.assertTrue(cfg["RunAtLoad"])
+            self.assertEqual(cfg["StartCalendarInterval"], dict(Hour=9, Minute=0))
+            self.assertFalse(cfg["RunAtLoad"])
             self.assertNotIn("KeepAlive", cfg)
             with self.assertRaises(ValueError):
                 agent(exe, checks, checks / "schedules")

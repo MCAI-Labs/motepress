@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 motepress-catalog = { path = "../../crates/catalog" }
 anyhow.workspace = true
+rusqlite = { version = "0.32", features = ["bundled"] }
 base64.workspace = true
 clap.workspace = true
 serde.workspace = true

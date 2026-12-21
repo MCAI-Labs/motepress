@@ -218,6 +218,42 @@ impl Wechat {
     }
 }
 
+/// Read-only capability. Never accepts arbitrary URLs or write paths.
+pub struct Statistics(Wechat);
+pub const SERIES: [&str; 6] = [
+    "getbizsummary",
+    "getarticleread",
+    "getarticleshare",
+    "getarticletotaldetail",
+    "getusersummary",
+    "getusercumulate",
+];
+impl Statistics {
+    pub fn connect(account: &str) -> Result<(Self, String)> {
+        use sha2::{Digest, Sha256};
+        let (api, id) = Wechat::connect(account)?;
+        Ok((Self(api), format!("{:x}", Sha256::digest(id))))
+    }
+    pub fn day(&self, series: &str, date: &str) -> Result<Value> {
+        ensure!(SERIES.contains(&series), "unknown metric");
+        let api = &self.0;
+        for attempt in 0..3 {
+            let req = api
+                .http
+                .post(format!("https://api.weixin.qq.com/datacube/{series}"))
+                .query(&[("access_token", &api.token)])
+                .json(&json!({"begin_date":date,"end_date":date}));
+            match receive(req, series) {
+                Err(e) if attempt < 2 && e.is::<Transient>() => {
+                    std::thread::sleep(Duration::from_secs(1 << attempt))
+                }
+                result => return result,
+            }
+        }
+        unreachable!()
+    }
+}
+
 #[cfg(test)]
 mod wire {
     use super::*;

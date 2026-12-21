@@ -8,7 +8,7 @@
 
 For articles that already show the author under the WeChat title, run `cargo run --locked -- draft examples/paper-letter.md --native-author --avatar examples/diamond.png`. The portrait header keeps the brand and issue. Emphasis follows the reader’s text color. [Open the synthetic HTML preview](docs/previews/paper-letter.html).
 
-**v0.8.29** [Desktop](apps/desktop/README.md) · Unified jobs, local agent controls, 7/30-day reading trends, batch labels, writing tools, cover crops and verified recovery to a separate folder.
+**v0.8.35** [Desktop](apps/desktop/README.md) · Official WeChat analytics without Chrome. Run `motepress-desktop --collect-daily --workspace ROOT --drafts COPIES --stats-account ALIAS --stats-days 7` on macOS. ALIAS names Keychain entries, never a credential. SQLite stores official daily data separately from imported legacy snapshots. Local Markdown and CSV exports cover 1, 7 and 30 days. The optional 09:00 agent is independent of verification.
 
 **v0.8.22** [Standalone Desktop](apps/desktop/README.md) · Local article library, configurable autosave, workspace alerts and optional macOS notifications. Web Studio remains available in maintenance mode.
 

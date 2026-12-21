@@ -22,6 +22,7 @@ mod history;
 mod live;
 mod maintenance;
 mod metrics;
+mod official;
 mod operations;
 mod organize;
 mod panels;
@@ -38,6 +39,12 @@ struct Args {
     /// One read-only metrics pass without creating a desktop window.
     #[arg(long, requires_all=["workspace","drafts"], conflicts_with_all=["profile","library","verify_ui","snapshot_checks"])]
     collect_daily: bool,
+    /// Bind a macOS Keychain account on the first official sync
+    #[arg(long, requires = "collect_daily")]
+    stats_account: Option<String>,
+    /// Number of days ending yesterday (Beijing time)
+    #[arg(long, requires = "collect_daily", default_value_t = 3)]
+    stats_days: i64,
     /// Local JSON profile with absolute workspace, library and drafts paths
     #[arg(long, conflicts_with_all=["workspace","library","drafts"])]
     profile: Option<PathBuf>,
@@ -60,10 +67,10 @@ struct Args {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Profile {
-    #[serde(default)]
-    sync_published: bool,
-    #[serde(default)]
-    background_daily: bool,
+    #[serde(rename = "sync_published")]
+    _legacy_sync: Option<bool>,
+    #[serde(rename = "background_daily")]
+    _legacy_background: Option<bool>,
     wechat: Option<remote::Config>,
     #[serde(default)]
     avatar: Option<PathBuf>,
@@ -108,7 +115,7 @@ fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
 impl State {
     fn apply(&mut self, ui: &Desktop, data: catalog::Catalog) -> Result<()> {
         let initial = ui.get_now().is_empty();
-        if self.feed.background {
+        {
             ui.set_report_error(
                 self.feed
                     .read_background(ui, &self.drafts, &data.now[..10])
@@ -287,14 +294,6 @@ impl State {
         );
         ui.set_now(format!("{}:{:02}", data.now, now.second()).into());
         ui.set_stories(model(stories));
-        if self.feed.enabled && !self.feed.background {
-            ui.set_report_error(
-                self.feed
-                    .archive
-                    .update(ui, &self.workspace, &self.drafts, today)
-                    .is_err(),
-            );
-        }
         desk::filter(ui);
         let date = calendar::parse(&ui.get_selected())
             .or_else(|| calendar::parse(&data.now[..10]))
@@ -359,6 +358,7 @@ impl State {
     }
 }
 fn connect(ui: &Desktop, state: State) -> slint::Timer {
+    official::connect(ui, state.drafts.clone());
     daily::connect(ui, state.drafts.clone());
     let state = Rc::new(RefCell::new(state));
     maintenance::connect(ui, state.clone());
@@ -523,7 +523,7 @@ fn main() -> Result<()> {
             .canonicalize()?;
         let drafts = args.drafts.context("missing output")?;
         check_output(&drafts, &root, &root)?;
-        return daily::collect(&root, &drafts);
+        return official::sync(&drafts, args.stats_account.as_deref(), args.stats_days);
     }
     let exe = std::env::current_exe()?;
     let bundle = exe.ends_with("Contents/MacOS/motepress-desktop");
@@ -540,15 +540,12 @@ fn main() -> Result<()> {
             .then(|| base.join("desktop.json"))
             .filter(|p| p.exists())
     });
-    let mut feed = metrics::Feed::default();
+    let feed = metrics::Feed::default();
     let mut remote = None;
     let mut avatar = None;
     let (workspace, library, default_drafts) = if let Some(path) = &profile {
         let p = Profile::read(path)?;
         if args.verify_ui.is_none() {
-            feed.enabled =
-                cfg!(target_os = "macos") && args.snapshot_checks.is_none() && p.sync_published;
-            feed.background = feed.enabled && p.background_daily;
             remote = p.wechat;
         }
         if let Some(pic) = p.avatar {
@@ -633,6 +630,9 @@ fn main() -> Result<()> {
     if let Some(dest) = args.snapshot_checks {
         check_output(&dest, &state.workspace, &state.library)?;
         fs::create_dir(&dest)?;
+        if catalog::file(&state.drafts, "analytics/official/stats.sqlite3")?.is_file() {
+            official::view(&ui, &state.drafts);
+        }
         return verify::snapshot(&ui, dest);
     }
     if recovered > 0 {

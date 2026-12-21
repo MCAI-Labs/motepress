@@ -280,3 +280,4 @@ fn receipt_name(plan: &Plan) -> Result<String> {
     Ok(format!("{:x}.json", hash.finalize()))
 }
 pub mod publication;
+pub use api::{SERIES, Statistics};

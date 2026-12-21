@@ -1,6 +1,7 @@
 //! Private, timestamped observations. Never write to the verification workspace.
 use super::*;
 use serde::{Deserialize, Serialize};
+#[cfg(test)]
 use sha2::{Digest, Sha256};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -19,7 +20,7 @@ struct Article {
 }
 type Book = BTreeMap<String, Article>;
 
-fn atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+pub(super) fn atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     let mut tmp = tempfile::NamedTempFile::new_in(path.parent().context("no directory")?)?;
     tmp.write_all(bytes)?;
     tmp.as_file().sync_all()?;
@@ -27,6 +28,7 @@ fn atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
+#[cfg(test)]
 fn import(
     base: &Path,
     rel: &str,
@@ -214,105 +216,6 @@ fn report(book: &Book, date: &str) -> (Daily, String) {
     )
 }
 
-#[derive(Default)]
-pub struct Archive {
-    pub pending: BTreeMap<String, Series>,
-    last: Vec<(String, String, String)>,
-    date: String,
-}
-impl Archive {
-    pub fn update(
-        &mut self,
-        ui: &Desktop,
-        workspace: &Path,
-        drafts: &Path,
-        today: &str,
-    ) -> Result<()> {
-        let stories: Vec<_> = ui
-            .get_stories()
-            .iter()
-            .filter(|s| !s.link_key.is_empty())
-            .collect();
-        let keys: Vec<_> = stories
-            .iter()
-            .map(|s| {
-                (
-                    s.id.to_string(),
-                    s.link_key.to_string(),
-                    s.checked.to_string(),
-                )
-            })
-            .collect();
-        if self.last == keys && self.pending.is_empty() && self.date == today {
-            return Ok(());
-        }
-        let _guard = lock(drafts)?;
-        let reports = self.save(workspace, drafts, today, stories, load(drafts)?)?;
-        show(ui, reports);
-        self.last = keys;
-        self.date = today.into();
-        self.pending.clear();
-        Ok(())
-    }
-
-    fn save(
-        &self,
-        workspace: &Path,
-        drafts: &Path,
-        today: &str,
-        stories: Vec<Story>,
-        mut history: Book,
-    ) -> Result<Vec<Daily>> {
-        let mut days = std::collections::BTreeSet::new();
-        days.insert(today.to_owned());
-        if !stories.is_empty() {
-            let path = catalog::file(drafts, "analytics/history.json")?;
-
-            for s in stories {
-                let path_root = tasks::base(workspace, drafts, &s.id)?;
-                let workspace = path_root.as_path();
-                let plan = serde_json::from_slice(&catalog::bytes(
-                    workspace,
-                    &format!("schedules/{}.schedule.json", s.id),
-                )?)?;
-                let key = s.link_key.to_string();
-                let article = history.entry(key.clone()).or_default();
-                article.title = s.title.to_string();
-                import(
-                    workspace,
-                    &format!("verification/{}", s.id),
-                    &s,
-                    &plan,
-                    &mut article.samples,
-                )?;
-                import(
-                    drafts,
-                    &format!("rechecks/{}", s.id),
-                    &s,
-                    &plan,
-                    &mut article.samples,
-                )?;
-                if let Some(batch) = self.pending.get(&key) {
-                    for (&t, p) in batch {
-                        article.samples.entry(t).or_insert_with(|| p.clone());
-                    }
-                }
-                for t in article.samples.keys() {
-                    let stamp = catalog::clock(*t);
-                    ensure!(
-                        stamp.len() == 16
-                            && *t >= 0
-                            && *t <= time::OffsetDateTime::now_utc().unix_timestamp(),
-                        "bad sample"
-                    );
-                    days.insert(stamp[..10].into());
-                }
-            }
-            atomic(&path, &serde_json::to_vec_pretty(&history)?)?;
-        }
-        render(&history, days, Some(drafts))
-    }
-}
 fn render(
     book: &Book,
     days: std::collections::BTreeSet<String>,
@@ -349,16 +252,6 @@ fn show(ui: &Desktop, reports: Vec<Daily>) {
     {
         ui.invoke_period(r.day, ui.get_span());
     }
-}
-fn lock(drafts: &Path) -> Result<fs::File> {
-    fs::create_dir_all(catalog::file(drafts, "analytics")?)?;
-    let f = fs::File::options()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(catalog::file(drafts, "analytics/collect.lock")?)?;
-    f.try_lock().context("collector busy")?;
-    Ok(f)
 }
 fn load(drafts: &Path) -> Result<Book> {
     let mut b = Book::new();
@@ -398,104 +291,6 @@ pub fn read(
     show(ui, render(&b, days, None)?);
     Ok(latest)
 }
-fn now() -> i64 {
-    time::OffsetDateTime::now_utc().unix_timestamp()
-}
-fn protected(due: &[i64], at: i64) -> bool {
-    due.iter().any(|&t| t.abs_diff(at) <= 180)
-}
-pub fn collect(root: &Path, drafts: &Path) -> Result<()> {
-    let _guard = lock(drafts)?;
-    let result = collect_locked(root, drafts);
-    let status = if result.is_err() {
-        "ERROR"
-    } else if matches!(result, Ok(true)) {
-        "SKIP"
-    } else {
-        "OK"
-    };
-    let dir = catalog::file(drafts, "analytics")?;
-    fs::create_dir_all(dir)?;
-    let path = catalog::file(drafts, "analytics/collection.log")?;
-    let mut out = fs::OpenOptions::new()
-        .append(true)
-        .create(true)
-        .open(path)?;
-    writeln!(out, "{} {status}", catalog::clock(now()))?;
-    result.map(|_| ())
-}
-fn collect_locked(root: &Path, drafts: &Path) -> Result<bool> {
-    let data = tasks::load(root, root, drafts)?;
-    ensure!(data.invalid == 0, "invalid catalog");
-    let mut stories = vec![];
-    let mut due = vec![];
-    for mut row in data.rows {
-        let base = tasks::base(root, drafts, &row.id)?;
-        let root = base.as_path();
-        if !row.next.is_empty() {
-            let job: serde_json::Value = serde_json::from_slice(&catalog::bytes(
-                root,
-                &format!("verification/{}/job.json", row.id),
-            )?)?;
-            due.push(job["next"].as_i64().context("bad next")?);
-            continue;
-        }
-        if row.attempts == 0 || row.at.is_empty() {
-            continue;
-        }
-        catalog::overlay(root, drafts, &mut row)?;
-        if row.state != "已核对公开页" {
-            continue;
-        }
-        let key = catalog::published_key(root, drafts, &row)?;
-        stories.push(Story {
-            id: row.id.into(),
-            title: row.title.into(),
-            at: row.at.into(),
-            link_key: key.into(),
-            ..Default::default()
-        });
-    }
-    batch(root, drafts, stories, &due, metrics::sample)
-}
-fn batch(
-    root: &Path,
-    drafts: &Path,
-    stories: Vec<Story>,
-    due: &[i64],
-    mut fetch: impl FnMut(&Path, &str, &str) -> Result<(i64, Point)>,
-) -> Result<bool> {
-    let history = load(drafts)?;
-    let mut archive = Archive::default();
-    let mut skipped = protected(due, now());
-    let mut failed = 0;
-    for s in &stories {
-        if protected(due, now()) {
-            skipped = true;
-            break;
-        }
-        let key = s.link_key.as_str();
-        if history.get(key).is_some_and(|a| {
-            a.samples
-                .range(now() / 900 * 900..)
-                .any(|(_, p)| p.review.is_none())
-        }) || archive.pending.contains_key(key)
-        {
-            continue;
-        }
-        match fetch(&tasks::base(root, drafts, &s.id)?, &s.id, key) {
-            Ok((t, p)) => {
-                archive.pending.entry(key.into()).or_default().insert(t, p);
-            }
-            Err(_) => failed += 1,
-        }
-    }
-    let n = archive.pending.len();
-    archive.save(root, drafts, &catalog::clock(now())[..10], stories, history)?;
-    println!("collected={n} failed={failed}");
-    ensure!(failed == 0, "incomplete collection");
-    Ok(skipped)
-}
 
 #[cfg(test)]
 mod tests {
@@ -508,52 +303,6 @@ mod tests {
             all: true,
             review: None,
         }
-    }
-    #[test]
-    fn background_retry_dedup_and_recovery() -> Result<()> {
-        let dir = tempfile::tempdir()?;
-        let root = dir.path();
-        let drafts = root.join("copies");
-        let guard = lock(&drafts)?;
-        assert!(lock(&drafts).is_err());
-        fs::create_dir(root.join("schedules"))?;
-        let stories = ["a", "b"]
-            .map(|id| Story {
-                id: id.into(),
-                title: id.into(),
-                link_key: id.into(),
-                ..Default::default()
-            })
-            .to_vec();
-        for id in ["a", "b"] {
-            fs::write(root.join(format!("schedules/{id}.schedule.json")), "{}")?;
-        }
-        batch(root, &drafts, stories.clone(), &[now()], |_, _, _| {
-            panic!("protected")
-        })?;
-        assert!(
-            batch(root, &drafts, stories.clone(), &[], |_, id, _| {
-                ensure!(id == "a", "offline");
-                Ok((now(), point(7)))
-            })
-            .is_err()
-        );
-        let before = load(&drafts)?;
-        assert_eq!(before["a"].samples.len(), 1);
-        assert!(before["b"].samples.is_empty());
-        drop(guard);
-        let _guard = lock(&drafts)?;
-        batch(root, &drafts, stories.clone(), &[], |_, id, _| {
-            assert_eq!(id, "b");
-            Ok((now(), point(3)))
-        })?;
-        let md = drafts.join(format!("analytics/{}.md", &catalog::clock(now())[..10]));
-        let expected = fs::read_to_string(&md)?;
-        assert!(expected.contains("累计阅读合计 10"));
-        fs::remove_file(&md)?;
-        batch(root, &drafts, stories, &[], |_, _, _| panic!("duplicate"))?;
-        assert_eq!(fs::read_to_string(md)?, expected);
-        Ok(())
     }
     #[test]
     fn midnight_and_corrections() {

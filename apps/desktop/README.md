@@ -1,13 +1,11 @@
-# MotePress Desktop · v0.8.29
+# MotePress Desktop · v0.8.35
 
 Rust + Slint 桌面正式版。使用系统窗口和软件渲染，日常编辑不启动 HTTP 服务或浏览器。Web Studio 仍可单独运行。
 
-## 从 v0.8.22 升级
+## 工作区与备份
 
 - 「任务中心」同时读取共享工作区与副本目录的 handoffs。相同编号、相同排期和相同任务只展示一次，文件冲突时拒绝合并。遇到冲突先检查两个来源并保留备份。交接记录只代表本地计划，预约状态需在日历核对。
-- 「服务与备份」的状态与日志只读访问当前 macOS 用户的采集代理。使用系统 Python 3 和 launchctl。安装、启动、暂停分别需要再次确认。仅管理配置匹配的采集代理，启用条件同下文。载入时可能立即采样。暂停只对当前登录有效。不会管理共享验收服务或提交微信排期。
-- 新版采集程序将时间和 OK、ERROR、SKIP 写入 analytics/collection.log。SKIP 表示避让验收，ERROR 表示本轮未完整成功。桌面端开启时会检查读数是否超过 30 分钟未更新。Chrome 权限仍需在发布日历按需预检。
-- 「运营日报」选有数据的日期或今天，再选当日、近 7 天或近 30 天。跨日图按每篇每日最后一个累计值展示，变化取有记录的首尾两日之差。缺采显示横线，不补零。当日相邻采样间隔超过 20 分钟会标出。
+
 - 「文章库」输入一个或多个编号，以空格分隔。标签或关联编号可留空清除，关联为单向。归档和回收只隐藏常用列表中的文章，待发布或待验收的稿件不可隐藏。选择归档或回收站后可按编号恢复。分类只保存在副本目录 library/labels.json。
 - 「写作工具」提供标题大纲、区分大小写的查找与全文替换、代码语言、表格骨架、在光标处插入当前稿图片和按行着色的 Markdown 对照视图。在专注模式隐藏右栏。素材库可按文件名、编号或使用情况筛选。引用提示基于当前副本的封面和常规 Markdown 图片路径，不含历史快照，不能作为删除依据。裁剪居中生成 2.35:1 或 1:1 PNG，确认后自行设为封面。
 - 「创建快照」会将副本目录、稿件库下的 articles、channels、previews、共享 schedules 和 verification、已配置的独立回执目录及当前打包应用复制到副本目录旁的同名 -backups 目录。目录需互相独立。备份含私人图文和运维信息，请保留在受保护的本地磁盘。未包含钥匙串、外部头像、工作区配置、系统授权、独立后台二进制及系统代理。换机时需单独保留这些配置并核对路径。
@@ -20,39 +18,19 @@ Rust + Slint 桌面正式版。使用系统窗口和软件渲染，日常编辑�
 
 首次在发布日历点击「环境预检」时，请核对系统弹窗中的应用和目标浏览器。授权后在同一行点击「核对预约」。若被拒绝，请检查系统设置的「隐私与安全性 → 自动化」以及 Chrome 对 Apple 事件执行 JavaScript 的设置。终端、桌面和后台进程须分别验证。
 
-## 运营日报
+## 官方统计与历史快照
 
-从「今日概览」或左侧导航打开，按北京时间切换日期。启用 `sync_published` 后，桌面端导入与已发布文章、排期和链接匹配的验收记录。应用运行期间，已登录的 Chrome 每 15 分钟提供一次微信首页读数。蓝柱来自验收报告，橙柱来自首页。每篇独立缩放，图表最新读数在左，Markdown 明细按时间升序。
-
-累计阅读合计取各篇当天最后一次读数之和。变化按每篇当天末次减首次计算，可能为负，不能据此推算全天新增。单次采样显示「待比较」，采集失败不补零。通知人数不能证明终端送达。
-
-有数据的日期自动生成 `<drafts>/analytics/YYYY-MM-DD.md`，历史保存在同目录的 `history.json`。升级时沿用同一草稿目录或迁移整个 analytics 目录。旧版未保存的首页读数无法恢复。日报只在本机更新，不发送消息，默认不注册后台任务。
-
-### 关闭窗口后采集（可选，macOS）
-
-退出旧版，将应用和专用副本目录放在用户的 Application Support 下。沿用旧副本时一并迁移 analytics 和 rechecks。在同级 desktop.json 里指定同一 workspace 和 drafts，设置 `"sync_published": true` 和 `"background_daily": true`。此时界面只读后台历史，读取文件的时间戳以刷新图表。启用配置本身不会安装代理。
-
-以下命令从仓库根目录执行。APP 指向打包好的 MotePress.app，WORKSPACE 指向验收根目录，DRAFTS 是已创建的独立副本目录。首次安装请勿覆盖已有代理。
+在「运营分析」中选择日报、周报或月报，输入 macOS 钥匙串账号别名，点击「同步并导出」。仅填写别名。使用已有 motepress.wechat.appid 和 motepress.wechat.secret 条目，不在配置中存密钥。首次同步绑定当前副本目录和应用指纹，后续留空沿用。切换账号请用独立目录。读取已保存的报告不需要网络。
 
 ```sh
-exe="$APP/Contents/MacOS/motepress-desktop"
-plist="$HOME/Library/LaunchAgents/org.mcai-labs.motepress.analytics.plist"
-(umask 077 && set -C && python3 tools/verify/analytics_agent.py "$exe" "$WORKSPACE" "$DRAFTS" > "$plist") &&
-  launchctl bootstrap "gui/$(id -u)" "$plist"
-launchctl print "gui/$(id -u)/org.mcai-labs.motepress.analytics"
+motepress-desktop --workspace "$WORKSPACE" --drafts "$DRAFTS" --collect-daily --stats-account "$ALIAS" --stats-days 7
 ```
 
-登录加载时及每小时 00、15、30、45 分独立执行一次 `--collect-daily`。需保持用户登录、Mac 唤醒、Chrome 已授权且目标公众号首页打开。无需运行桌面窗口。休眠或离线期间缺失的数据不补算。只查询有匹配任务和公开页证据的已发布文章。距待验收时间前后 3 分钟以内暂停发起查询。同一刻钟成功的文章跳过，失败不覆盖原值，下一轮再试。进程锁防止并发写入。日报随采样更新，不发送到外部。
+按北京时间截至昨天，手动回查 1 至 30 天。查询 getbizsummary、getarticleread、getarticleshare、getarticletotaldetail、getusersummary、getusercumulate。对近期已知的文章发表日继续刷新累计详情。空列表表示接口未返回条目，缺采显示横线。日阅读人数不跨日求和，单篇累计取区间内最后一个统计日。通知不代表送达。网络临时故障最多三次尝试，数据延迟时等待五秒再查一次，失败保留已存结果。周报、月报是滚动 7、30 天，首次使用可选月报补采完整区间。
 
-停用时先执行 `launchctl bootout "gui/$(id -u)/org.mcai-labs.motepress.analytics"`，将该 plist 移出 LaunchAgents，再将 background_daily 改为 false 并重启应用。历史文件和验收代理无需改动。
+副本目录的 analytics/official 包含 stats.sqlite3、status.txt 和日期命名的 Markdown、账号与单篇 CSV。使用本地私有目录，不提交到 Git。旧 analytics/history.json 只读，按文章和时间戳幂等导入 legacy 表，继续在「历史快照」查看原件。保留旧目录。旧 sync_published 和 background_daily 配置不再触发自动采集。
 
-## 已发布文章
-
-「今日概览」随本地刷新读取已结束任务的报告和 drafts/rechecks 中更新的匹配复验。点击文章行可查看自动验收记录。右侧为验收结论和时间，左侧标明统计来源及时间，均为北京时间。群发通知人数不能证明实际送达。
-
-macOS 可在 desktop.json 顶层设置 `"sync_published": true`，重启后生效。默认关闭。启用后应用启动时及每轮完成 15 分钟后，通过同包 CLI 读取已登录的目标微信首页。可能刷新超过一分钟的后台首页，不打开文章、不发消息、不写入任务。未配置独立采集时，关闭应用即停止。快照与隔离 UI 验证不联网同步。
-
-仅处理已核对公开页且有匹配 Chrome 任务的文章。使用 `motepress --workspace <目录> verify metrics <编号>` 可单独检查已结束任务，输出公开链接摘要和统计数值。桌面端比对链接摘要，保留本次会话上次成功的数据，失败时显示提示。重启后以本地报告为起点。未在首页展示的旧文章可能无法刷新。复验结论仅随新报告更新，定期同步不重复运行公开页检查。
+在「服务与备份」单独安装并启动 org.mcai-labs.motepress.official。需要先成功绑定，用户登录后由 launchd 每日本机时间 09:00 运行，默认回查最近三天，不依赖 Chrome。安装、启动、暂停、检查仅针对新代理。不要把新程序覆盖到仍由旧代理调用的路径。旧 analytics 和 verify 代理不会被本版本卸载。迁移前等待所有在途验收结束，核实报告、备份旧配置，再单独停用旧采集。预约和人工核验仍按下文执行。
 
 ## 预约与验收
 
