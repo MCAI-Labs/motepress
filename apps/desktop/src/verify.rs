@@ -908,6 +908,15 @@ fn enhanced(ui: &Desktop, out: &Path, phase: &mut i32, n: usize) -> Result<bool>
             ui.set_dark(false);
         }
         39 => {
+            let stories = ui.get_stories();
+            if stories.iter().any(|s| catalog::is_pending_check(&s.check)) {
+                let first = ui.get_task_order().row_data(0).context("task list empty")?;
+                let task = stories.row_data(first as usize).context("missing task")?;
+                ensure!(
+                    catalog::is_pending_check(&task.check),
+                    "pending task must be first"
+                );
+            }
             capture(ui, out, "minimum-checks-light")?;
             println!("1180×720 light/dark editor, preview, calendar and task center OK");
             return Ok(true);

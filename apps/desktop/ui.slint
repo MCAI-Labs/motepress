@@ -353,6 +353,8 @@ export component Desktop inherits Window {
     callback inspect(string,int);
     callback lookup-publication(string);
     in property<[Inspection]> inspections;
+    in property<[int]> task-order;
+    in property<[int]> calendar-order;
     in property<string> inspection-busy-label;
     in-out property<bool> preview-tab;
     out property<bool> compact-editor: !root.writing && root.width - 244px <
@@ -565,7 +567,8 @@ export component Desktop inherits Window {
                         VerticalLayout {
                             width: parent.visible-width; spacing:10px; alignment:start;
                             if root.stories.length == 0: Note {text:"暂无文章记录";height:44px;}
-                            for s[i] in root.stories: Card {
+                            for i in (root.page==2 ? root.task-order : root.calendar-order): Card {
+                                property<Story> s:root.stories[i];
                                 height: entry.preferred-height;
                                 entry := VerticalLayout {
                                     width:parent.width; padding:12px; spacing:7px;
@@ -1160,6 +1163,7 @@ export component Desktop inherits Window {
                     property<length> preview-space:!root.writing && !root.compact-editor ? root.phone-width * 1px + 20px : 0px;
                     if root.navigator && !root.writing:Card {
                         visible:root.editor-visible;
+                        x:0px; y:0px;
                         height:parent.height;
                         width:root.nav-width;
                         VerticalLayout {padding:8px;spacing:6px;

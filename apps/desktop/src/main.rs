@@ -364,6 +364,21 @@ impl State {
                 .count() as i32,
         );
         ui.set_now(format!("{}:{:02}", data.now, now.second()).into());
+        let mut task_order: Vec<_> = (0..stories.len()).collect();
+        task_order.sort_by_key(|&i| {
+            let story = &stories[i];
+            if catalog::is_pending_check(&story.check) {
+                0
+            } else if story.review {
+                1
+            } else if !story.at.is_empty() {
+                2
+            } else {
+                3
+            }
+        });
+        ui.set_task_order(model(task_order.into_iter().map(|i| i as i32).collect()));
+        ui.set_calendar_order(model((0..stories.len() as i32).collect()));
         ui.set_stories(model(stories));
         desk::filter(ui);
         let date = calendar::parse(&ui.get_selected())
