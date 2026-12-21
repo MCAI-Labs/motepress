@@ -34,11 +34,47 @@ fn push_text(out: &mut Vec<Block>, text: &mut String, kind: i32) {
 
 pub fn render(md: &str, pictures: &Pictures) -> Vec<Block> {
     let arena = Arena::new();
-    let doc = parse_document(&arena, md, &Options::default());
+    let mut options = Options::default();
+    options.extension.table = true;
+    let doc = parse_document(&arena, md, &options);
+    let starts = std::iter::once(0)
+        .chain(md.match_indices('\n').map(|(i, _)| i + 1))
+        .collect::<Vec<_>>();
     let mut out = vec![];
     for node in doc.descendants() {
+        let row = node.data.borrow().sourcepos.start.line.saturating_sub(1);
+        let start = starts.get(row).copied().unwrap_or_default() as i32;
         let mut text = String::new();
         let mut kind = match &node.data.borrow().value {
+            NodeValue::TableRow(header) => {
+                let cells: Vec<slint::SharedString> = node
+                    .children()
+                    .map(|cell| {
+                        let mut label = String::new();
+                        for c in cell.descendants() {
+                            match &c.data.borrow().value {
+                                NodeValue::Text(t) => label.push_str(t),
+                                NodeValue::Code(code) => label.push_str(&code.literal),
+                                _ => {}
+                            }
+                        }
+                        label.into()
+                    })
+                    .collect();
+                out.push(Block {
+                    kind: if *header { 6 } else { 5 },
+                    row: row as i32,
+                    start,
+                    body: md[start as usize..]
+                        .lines()
+                        .next()
+                        .unwrap_or_default()
+                        .into(),
+                    cells: crate::model(cells),
+                    ..Default::default()
+                });
+                continue;
+            }
             NodeValue::Heading(_) => 1,
             NodeValue::CodeBlock(code) => {
                 text.push_str(&code.literal);
@@ -89,6 +125,10 @@ pub fn render(md: &str, pictures: &Pictures) -> Vec<Block> {
             }
         }
         push_text(&mut out, &mut text, kind);
+        for block in &mut out[previous..] {
+            block.row = row as i32;
+            block.start = start;
+        }
         // Preserve inline emphasis without passing user HTML or fetching remote media.
         if styled
             && !has_image
@@ -134,4 +174,17 @@ fn inline_and_ordered() {
     assert_eq!(rows[0].kind, 4);
     assert_eq!(rows[1].body, "1.  第一项");
     assert_eq!(rows[2].body, "2.  第二项");
+}
+
+#[test]
+fn source_anchors_include_tables_and_unicode() {
+    let md = "前🦀\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n## 后";
+    let out = render(md, &Pictures::new());
+    assert_eq!(
+        out.iter().map(|v| v.row).collect::<Vec<_>>(),
+        vec![0, 2, 4, 6]
+    );
+    assert_eq!(out[1].kind, 6);
+    assert_eq!(out[2].kind, 5);
+    assert_eq!(&md[out[3].start as usize..], "## 后");
 }

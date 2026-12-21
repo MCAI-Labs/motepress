@@ -56,6 +56,14 @@ fn capture(ui: &Desktop, root: &Path, tag: &str) -> Result<()> {
     )?;
     Ok(())
 }
+fn type_key(ui: &Desktop, key: &str) {
+    use slint::platform::WindowEvent;
+    ui.window()
+        .dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+    ui.window()
+        .dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+}
+
 fn shortcut(ui: &Desktop, key: &str) {
     use slint::platform::{Key, WindowEvent};
     for text in [Key::Control.into(), slint::SharedString::from(key)] {
@@ -195,7 +203,7 @@ fn step(ui: &Desktop, out: &Path, n: usize) -> Result<bool> {
                 ui.set_alerts(true);
                 ui.invoke_operate(7);
             }
-            let i = (n - 5) / 12;
+            let i = (n - 5) / 16;
             let Some(s) = stories.row_data(i) else {
                 ensure!(n < 120, "automatic refresh timed out");
                 if ui.get_revision() == 0 {
@@ -223,6 +231,7 @@ fn step(ui: &Desktop, out: &Path, n: usize) -> Result<bool> {
                 capture(ui, out, "refreshed")?;
                 let count = stories.row_count();
                 let text = ui.get_markdown();
+                ensure!(ui.get_tabs().row_count() == count, "missing tabs");
                 ui.invoke_create("COPY-TEST".into(), true);
                 ensure!(
                     ui.get_stories().row_count() == count + 1 && ui.get_markdown() == text,
@@ -255,7 +264,7 @@ fn step(ui: &Desktop, out: &Path, n: usize) -> Result<bool> {
                 ui.invoke_refresh();
                 return Ok(false);
             };
-            let phase = (n - 5) % 12;
+            let phase = (n - 5) % 16;
             match phase {
                 1 => {
                     shortcut(ui, "b");
@@ -273,12 +282,63 @@ fn step(ui: &Desktop, out: &Path, n: usize) -> Result<bool> {
                 }
                 3 => {
                     capture(ui, out, &format!("scroll-{i}"))?;
+                    if i > 0 {
+                        let window = ui.window();
+                        let size = window.size().to_logical(window.scale_factor());
+                        window.dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+                            position: slint::LogicalPosition::new(
+                                size.width - 180.,
+                                size.height - 155.,
+                            ),
+                            delta_x: 0.,
+                            delta_y: 110.,
+                        });
+                    }
+                    return Ok(false);
+                }
+                4 => {
+                    if i > 0 {
+                        ensure!(
+                            ui.get_scroll_ratio() < 0.55,
+                            "reverse preview scroll failed"
+                        );
+                        ui.set_scroll_ratio(0.42);
+                        ui.invoke_tab_action(s.id.clone(), true);
+                        ensure!(
+                            ui.get_tabs().row_count() == i && ui.get_can_reopen(),
+                            "close tab"
+                        );
+                    }
+                    return Ok(false);
+                }
+                5 => {
+                    if i > 0 {
+                        ensure!(ui.get_current() != i as i32, "tab did not switch");
+                        ui.invoke_tab_action("".into(), false);
+                    }
+                    return Ok(false);
+                }
+                6 => {
+                    if i > 0 {
+                        ensure!(
+                            ui.get_current() == i as i32
+                                && ui.get_tabs().row_count() == i + 1
+                                && (ui.get_scroll_ratio() - 0.42).abs() < 0.01,
+                            "restore tab position: {}",
+                            ui.get_scroll_ratio()
+                        );
+                        capture(ui, out, &format!("restored-{i}"))?;
+                    }
                     ui.set_scroll_ratio(0.);
+                    return Ok(false);
+                }
+                7 => {
+                    ensure!(ui.get_current() == i as i32, "wrong article");
                     return Ok(false);
                 }
                 _ => {}
             }
-            match phase.saturating_sub(3) {
+            match phase.saturating_sub(7) {
                 0 => {
                     ensure!(s.local, "verification requires a local manuscript");
                     if !s.at.is_empty() {
@@ -623,7 +683,7 @@ fn enhanced(ui: &Desktop, out: &Path, phase: &mut i32, n: usize) -> Result<bool>
             if ui.get_report_error() {
                 return Ok(false);
             }
-            ui.set_markdown("## 示例标题\n\n> 示例引用\n\n```rust\nlet speed = 1;\n```".into());
+            ui.set_markdown("## 示例标题\n\n> 示例引用\n\n```rust\nlet speed = 1; // 示例\n```\n\n| 名称 | 数量 |\n|---|---|\n| 示例 | 2 |".into());
             ui.invoke_edit();
             ensure!(ui.invoke_flush(), "editor save");
             ui.set_tools(true);
@@ -644,6 +704,23 @@ fn enhanced(ui: &Desktop, out: &Path, phase: &mut i32, n: usize) -> Result<bool>
         }
         2 => {
             capture(ui, out, "writing-tools")?;
+            ensure!(
+                ui.get_blocks().iter().any(|b| b.kind == 6),
+                "no table header"
+            );
+            type_key(ui, "(");
+            *phase = 20;
+            return Ok(false);
+        }
+        20 => {
+            ensure!(ui.get_markdown().contains("()"), "pair was not completed");
+            type_key(ui, "文");
+            ensure!(ui.get_markdown().contains("(文)"), "caret outside pair");
+            *phase = 21;
+            return Ok(false);
+        }
+        21 => {
+            *phase = 2;
             ui.set_page(5);
             for op in [3, 1, 2, 0] {
                 ui.set_batch_ids("COPY-TEST AI-002-TEST".into());

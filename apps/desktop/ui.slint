@@ -1,5 +1,7 @@
 import { ComboBox, LineEdit, ScrollView, TextEdit, Palette, AboutSlint } from "std-widgets.slint";
 
+export struct Token {body:string,kind:int}
+export struct Assist {handled:bool,start:int,end:int,body:string,caret:int}
 export struct Snippet {start:int,end:int,body:string}
 export struct Story {group:string,labels:string, link-key:string, checked:string, counters:string, can-recheck:bool, draft-title:string, next:string,channels:string,section:string, id:string, title:string, cover:image, at:string, check:string, details:string, state:string, local:bool, review:bool }
 export struct Figure { title:string, amount:string, delta:string }
@@ -8,7 +10,7 @@ export struct ReadingBar { stamp:string, amount:string, ratio:float, source:stri
 export struct Trend { title:string, value:string, growth:string, notice:string, review:string, bars:[ReadingBar] }
 export struct Daily { day:string, summary:string, rows:[Trend] }
 export struct Day { label:string, iso:string, booked:bool, today:bool }
-export struct Block { rich:styled-text, body:string, kind:int, picture:image, ratio:float }
+export struct Block {tokens:[Token],row:int, start:int, cells:[string], rich:styled-text, body:string, kind:int, picture:image, ratio:float }
 
 global Colors {
     in-out property<bool> night;
@@ -74,6 +76,13 @@ export component Desktop inherits Window {
     pure callback find-text(string,string,int)->int;
     pure callback bytes-len(string)->int;
     pure callback replace-text(string,string,string)->string;
+    in property<[string]> tabs;
+    in property<bool> can-reopen;
+    callback activate-tab(string);
+    callback tab-action(string,bool);
+    callback measure-row(bool,int,float);
+    in-out property<int> layout-tick;
+    pure callback project(float,float,float,bool,int)->float;
     in-out property<bool> writing;
     in-out property<bool> tools;
     in-out property<int> offset;
@@ -172,7 +181,7 @@ export component Desktop inherits Window {
     in property<int> current;
     in-out property<string> markdown;
     in property<[Block]> blocks;
-    in property<string> status;
+    in-out property<string> status;
     callback choose(int);
     callback shift(int);
     callback pick(string);
@@ -245,6 +254,9 @@ export component Desktop inherits Window {
     callback filter-rows();
     callback export-html(int);
     callback insert(string);
+    in-out property<bool> synthetic;
+    in-out property<bool> smart:true;
+    pure callback suggest(string,int,int,string)->Assist;
     callback refresh();
     callback recheck(string);
     in property<string> build-version;
@@ -853,7 +865,27 @@ export component Desktop inherits Window {
                 }
             }
             if root.page == 1 && root.stories[root.current].local: VerticalLayout {
-                spacing:10px;
+                spacing:8px;
+                if !root.writing:HorizontalLayout {
+                    height:33px;spacing:6px;
+                    ScrollView {
+                        vertical-scrollbar-policy:always-off;
+                        content-height:self.visible-height;
+                        HorizontalLayout {
+                            height:30px;spacing:5px;alignment:start;
+                            for id in root.tabs:Rectangle {
+                                width:145px;border-radius:7px;
+                                background:id==root.stories[root.current].id?Colors.surface:Colors.line;
+                                if id==root.stories[root.current].id:Rectangle {x:8px;y:27px;width:129px;height:3px;background:Colors.accent;}
+                                Label {x:11px;width:100px;text:id;font-size:14px;font-weight:600;}
+                                TouchArea {width:110px;mouse-cursor:pointer;clicked=>{root.tab-action(id,false);}}
+                                Action {x:112px;height:28px;width:30px;caption:"×";tap=>{root.tab-action(id,true);}}
+                            }
+                        }
+                    }
+                    Action {height:30px;width:90px;caption:"+ 打开";tap=>{if root.flush(){root.page=5;}}}
+                    if root.can-reopen:Action {height:30px;width:100px;caption:"恢复标签";tap=>{root.tab-action("",false);}}
+                }
                 HorizontalLayout {
                     height:42px;spacing:6px;
                     Action {caption:"稿件信息";active:root.fields;tap=>{root.fields=!root.fields;}}
@@ -873,7 +905,7 @@ export component Desktop inherits Window {
  Action {width:86px;caption:"全部替换";tap=>{if root.needle!="" && root.find-text(root.markdown,root.needle,0)>=0 {editor.focus();editor.set-selection-offsets(0,root.bytes-len(root.markdown));root.insert(root.replace-text(root.markdown,root.needle,root.replacement));root.offset=0;}}}
  ComboBox {width:90px;model:["rust","toml","json","bash","python","text"];current-value <=> root.lang;}
  Action {width:70px;caption:"代码块";tap=>{editor.focus();root.insert("\n```"+root.lang+"\n\n```\n");}}
- Action {width:60px;caption:"表格";tap=>{editor.focus();root.insert("\n| 项目 | 说明 |\n|---|---|\n| A | B |\n");}}
+ Action {width:60px;caption:"表格";tap=>{editor.assist("table");}}
  }
  if root.tools && root.offset<0:Note {height:20px;text:"未找到匹配文字";}
  if root.fields && !root.writing: Card {
@@ -914,6 +946,9 @@ export component Desktop inherits Window {
                             }
                             if root.tools:HorizontalLayout {height:37px;spacing:6px;
                                 ComboBox {model:root.insert-images;selected(v)=>{if self.current-index>0 {editor.focus();root.insert("\n\n![]("+v+")\n");self.current-index=0;}}}
+                                Action {height:35px;caption:"加行";width:54px;tap=>{editor.assist("row");}}
+                                Action {height:35px;caption:"加列";width:54px;tap=>{editor.assist("column");}}
+                                Action {height:35px;caption:"补全";active:root.smart;width:54px;tap=>{root.smart=!root.smart;}}
                                 Action {height:35px;caption:"行号";width:62px;active:root.numbers;tap=>{root.numbers=!root.numbers;}}
                                 Action {height:35px;caption:"着色";width:62px;active:root.syntax;tap=>{root.syntax=!root.syntax;}}
                             }
@@ -927,8 +962,9 @@ export component Desktop inherits Window {
                                 property<length> gutter:root.numbers ? 46px : 4px;
 
                                 property<float> progress:max(0,min(1,-self.content-y / max(1px,self.content-height - self.visible-height)));
-                                changed progress => { if root.sync-scroll {root.scroll-ratio=self.progress;} }
-                                changed sync-target => {if root.sync-scroll {self.content-y=-self.sync-target * max(0px,self.content-height - self.visible-height);}}
+                                property<float> extent:max(0,(self.content-height - self.visible-height)/1px);
+                                scrolled=>{root.scroll-ratio=self.progress;}
+                                changed sync-target => {self.content-y=-self.sync-target * self.extent * 1px;}
                                 property<float> sync-target:root.scroll-ratio;
                                 editor:=TextInput {
                                     x:source.gutter;y:0px;width:source.visible-width - source.gutter - 4px;
@@ -936,11 +972,36 @@ export component Desktop inherits Window {
                                     vertical-alignment:top;single-line:false;page-height:source.visible-height;
                                     selection-background-color:#376cad;selection-foreground-color:white;
                                     color:Colors.ink;
-                                    init => {self.focus();}
+                                    init => {self.enter-tab();}
+                                    function enter-tab(){
+                                        self.pending-style="";
+                                        root.activate-tab(self.article-id);
+                                        let saved=root.scroll-ratio;
+                                        self.focus();
+                                        self.set-selection-offsets(0,0);
+                                        root.scroll-ratio=saved;
+                                        source.content-y=-root.scroll-ratio * source.extent * 1px;
+                                    }
                                     property<string> article-id:root.stories[root.current].id;
-                                    changed article-id => {self.pending-style="";self.set-selection-offsets(0,0);source.content-y=0px;root.scroll-ratio=0;self.focus();}
+                                    changed article-id => {self.enter-tab();}
                                     text <=> root.markdown;font-size:16px;wrap:word-wrap;line-height-factor:source.leading;
                                     property<int> line:root.line-at(self.text,self.cursor-position-byte-offset);
+                                    property<int> after-edit:-1;
+                                    function assist(key:string)->bool {
+                                        let a=root.suggest(self.text,self.anchor-position-byte-offset,self.cursor-position-byte-offset,key);
+                                        if !a.handled {
+                                            if key=="row" || key=="column" {root.status="请把光标放入列数一致、带首尾竖线的 Markdown 表格";}
+                                            return false;
+                                        }
+                                        self.focus();
+                                        if a.body=="" {self.set-selection-offsets(a.caret,a.caret);}
+                                        else {
+                                            self.set-selection-offsets(a.start,a.end);
+                                            self.after-edit=a.caret;
+                                            root.insert(a.body);
+                                        }
+                                        return true;
+                                    }
                                     function apply-format(style:string) {
                                         self.focus();
                                         let change=root.format-text(self.text,self.anchor-position-byte-offset,self.cursor-position-byte-offset,style);
@@ -950,6 +1011,7 @@ export component Desktop inherits Window {
                                     cursor-position-changed(pos)=>{
                                         if pos.y+source.content-y<0px {source.content-y=-pos.y;}
                                         if pos.y+source.content-y+24px>source.visible-height {source.content-y=min(0px,source.visible-height - pos.y - 24px);}
+                                        root.scroll-ratio=source.progress;
                                     }
                                     // The text input rejects synthetic text while Command/Control is down.
                                     property<string> pending-style;
@@ -975,14 +1037,23 @@ export component Desktop inherits Window {
                                             if event.text=="f" {root.tools=true;root.focus-search=true;return accept;}
                                             if event.text=="." {root.writing=!root.writing;return accept;}
                                         }
+                                        if root.smart && !root.synthetic && !event.modifiers.control && !event.modifiers.alt && self.preedit-text=="" && (event.text==Key.Return || event.text=="(" || event.text=="[" || event.text=="{" || event.text=="（" || event.text=="【" || event.text=="「" || event.text==")" || event.text=="]" || event.text=="}" || event.text=="）" || event.text=="】" || event.text=="」") {
+                                            if self.assist(event.text==Key.Return?"\n":event.text){return accept;}
+                                        }
                                         if event.text==Key.Escape && root.writing {root.writing=false;return accept;}
                                         return reject;
                                     }
-                                    edited=>{root.edit();}
+                                    edited=>{
+                                        if root.synthetic && self.after-edit>=0 {self.set-selection-offsets(self.after-edit,self.after-edit);}
+                                        self.after-edit=-1;
+                                        root.edit();
+                                    }
                                 }
                                 VerticalLayout {
                                     width:source.visible-width;alignment:start;y:0px;x:0px;
                                     for line[i] in root.highlighted(root.markdown):Rectangle {
+                                        init=>{root.measure-row(false,i,self.y/1px);}
+                                        changed y=>{root.measure-row(false,i,self.y/1px);}
                                         height:max(1,round(paint.preferred-height / 22px)) * 22px;
                                         property<color> tint:line.kind==1?Colors.accent:line.kind==2?(root.dark?#83d4fe:#16659c):line.kind==3?(root.dark?#64dec7:#007668):Colors.ink;
                                         if root.numbers:Text {x:0px;y:0px;text:i+1;width:34px;font-size:12px;color:i+1==editor.line?Colors.accent:Colors.quiet;horizontal-alignment:right;vertical-alignment:top;}
@@ -990,7 +1061,15 @@ export component Desktop inherits Window {
                                             x:editor.x;width:editor.width;
                                             visible:root.syntax && line.kind!=0 && i+1!=editor.line && !editor.has-selection && editor.preedit-text=="";
                                             background:Colors.surface;
-                                            paint:=Text {line-height-factor:source.leading;width:parent.width;text:line.body==""?" ":line.body;wrap:word-wrap;font-size:16px;color:mask.foreground;vertical-alignment:top;}
+                                            property<bool> lexical:line.tokens.length>0 && parent.height==22px;
+                                            if self.lexical:HorizontalLayout {
+                                                alignment:start;spacing:0px;
+                                                for token in line.tokens:Text {
+                                                    text:token.body;font-size:16px;line-height-factor:source.leading;
+                                                    color:token.kind==1?Colors.accent:token.kind==2?(root.dark?#71e0cc:#046859):token.kind==3?Colors.quiet:token.kind==4?(root.dark?#d4acff:#7137a0):Colors.ink;
+                                                }
+                                            }
+                                            paint:=Text {opacity:mask.lexical?0:1;line-height-factor:source.leading;width:parent.width;text:line.body==""?" ":line.body;wrap:word-wrap;font-size:16px;color:mask.foreground;vertical-alignment:top;}
                                         }
                                     }
                                 }
@@ -1011,20 +1090,33 @@ export component Desktop inherits Window {
                             Label {text:"实时预览   /   "+["蓝橙实验室","纸上来信","终端夜读","青瓷留白","漫画分镜"][root.theme]+"   ·   \{root.phone-width} px";horizontal-alignment:center;height:35px;color:root.phone-dark || root.theme==2 ? #f5f7fc : #42586d;font-size:13px;}
                             phone:=ScrollView {
                                 horizontal-scrollbar-policy:always-off;
-                                property<length> target:-root.scroll-ratio * max(0px,self.content-height - self.visible-height);
+                                property<float> extent:max(0,(self.content-height - self.visible-height)/1px);
+                                property<length> target:-1px * root.project(root.scroll-ratio * source.extent,source.extent,self.extent,false,root.layout-tick);
+                                property<bool> linked:root.sync-scroll;
+                                changed linked=>{if self.linked {self.content-y=self.target;}}
                                 changed target=>{if root.sync-scroll {self.content-y=self.target;}}
-                                scrolled=>{if root.sync-scroll && self.content-height>self.visible-height {root.scroll-ratio=max(0,min(1,-self.content-y/(self.content-height - self.visible-height)));}}
+                                scrolled=>{if root.sync-scroll && self.content-height>self.visible-height {root.scroll-ratio=root.project(-self.content-y/1px,source.extent,self.extent,true,root.layout-tick)/max(1,source.extent);}}
                                 VerticalLayout {
                                     width:parent.visible-width;padding:14px;spacing:12px;alignment:start;
                                     if root.headline!="":Label {text:root.headline;wrap:word-wrap;font-size:21px;font-weight:800;color:device.ink;}
                                     if root.author!="" || root.brand!="":Note {text:root.author+(root.author!="" && root.brand!=""?"   /   ":"")+root.brand;color:device.accent;font-weight:600;height:23px;}
                                     if root.theme==1:Rectangle {height:1px;background:device.accent;}
-                                    for b in root.blocks: Rectangle {
-                                        height:b.kind == 3 ? self.width * b.ratio : b.kind==4?rich-copy.preferred-height + 10px:copy.preferred-height + 10px;
+                                    for b[j] in root.blocks: Rectangle {
+                                        init=>{root.measure-row(true,j,self.y/1px);}
+                                        changed y=>{root.measure-row(true,j,self.y/1px);}
+                                        TouchArea {mouse-cursor:text;clicked=>{editor.focus();editor.set-selection-offsets(b.start,b.start);}}
+                                        if b.kind==5 || b.kind==6:HorizontalLayout {
+                                            spacing:2px;
+                                            for cell in b.cells:Rectangle {
+                                                background:b.kind==6?device.accent.transparentize(0.78):device.accent.transparentize(0.92);
+                                                Label {x:4px;width:parent.width - 8px;text:cell;wrap:word-wrap;font-size:14px;color:device.ink;}
+                                            }
+                                        }
+                                        height:b.kind>=5?max(36px,copy.preferred-height + 12px):b.kind == 3 ? self.width * b.ratio : b.kind==4?rich-copy.preferred-height + 10px:copy.preferred-height + 10px;
                                         rich-copy:=StyledText {visible:b.kind==4;width:parent.width;text:b.rich;default-font-size:16px;default-color:device.ink;link-color:device.accent;}
                                         background:b.kind == 2 ? (root.phone-dark ? #29394d : [#eff5fc,#f5eadc,#162639,#e7f5f1,#fff3c8][root.theme]) : transparent;
                                         copy:=Label {
-                                            visible:b.kind!=4;width:parent.width;text:b.body;wrap:word-wrap;font-size:b.kind == 1 ? 20px : 16px;
+                                            visible:b.kind<4;width:parent.width;text:b.body;wrap:word-wrap;font-size:b.kind == 1 ? 20px : 16px;
                                             font-weight:b.kind == 1 ? 700 : 400;
                                             color:b.kind==1?device.accent:device.ink;
                                         }

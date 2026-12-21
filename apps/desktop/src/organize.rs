@@ -113,6 +113,15 @@ pub fn connect(ui: &Desktop, state: Rc<RefCell<State>>) {
                     };
                     Block {
                         body: body.into(),
+                        tokens: if fence
+                            && body.len() < 160
+                            && !t.starts_with("```")
+                            && !t.starts_with("~~~")
+                        {
+                            assist::tokens(body)
+                        } else {
+                            Default::default()
+                        },
                         kind,
                         ..Default::default()
                     }

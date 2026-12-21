@@ -13,6 +13,7 @@ use std::{
 mod account;
 mod alerts;
 mod assets;
+mod assist;
 mod autosave;
 mod calendar;
 mod checks;
@@ -30,6 +31,7 @@ mod organize;
 mod panels;
 mod preview;
 mod remote;
+mod studio;
 mod tasks;
 mod verify;
 mod workspace;
@@ -336,6 +338,12 @@ impl State {
         Ok(())
     }
     fn show(&self, ui: &Desktop, i: usize) {
+        if ui.get_page() == 1
+            && let Some(story) = ui.get_stories().row_data(i)
+            && story.local
+        {
+            ui.invoke_activate_tab(story.id);
+        }
         ui.set_current(i as i32);
         if let Some(doc) = ui
             .get_stories()
@@ -380,6 +388,8 @@ fn connect(ui: &Desktop, state: State) -> slint::Timer {
     maintenance::connect(ui, state.clone());
     organize::connect(ui, state.clone());
     writing::connect(ui);
+    studio::connect(ui);
+    assist::connect(ui);
     panels::connect(ui, state.clone());
     operations::connect(ui, state.clone());
     checks::connect(ui, state.clone());
@@ -458,12 +468,14 @@ fn connect(ui: &Desktop, state: State) -> slint::Timer {
                     .map(|s| s.id)
                     == id
             {
+                ui.set_synthetic(true);
                 ui.window()
                     .dispatch_event(slint::platform::WindowEvent::KeyPressed {
                         text: snippet.clone(),
                     });
                 ui.window()
                     .dispatch_event(slint::platform::WindowEvent::KeyReleased { text: snippet });
+                ui.set_synthetic(false);
             }
         });
     });
