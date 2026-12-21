@@ -165,6 +165,11 @@ pub fn connect(ui: &Desktop, dir: &Path) -> Result<()> {
     let restore = last.active.clone();
     ui.on_checkpoint(move || {
         let ui = weak.unwrap();
+        // The backup helper hashes the entire copy directory before and after
+        // copying. Defer navigation changes until its transaction has ended.
+        if ui.get_maintenance_busy() {
+            return;
+        }
         let mut t = state.borrow_mut();
         t.remember(&ui);
         let next = t.snapshot();

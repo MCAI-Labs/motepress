@@ -871,6 +871,14 @@ fn enhanced(ui: &Desktop, out: &Path, phase: &mut i32, n: usize) -> Result<bool>
             ui.invoke_maintain(4);
             ensure!(!ui.get_maintenance_busy(), "confirmation");
             ui.invoke_maintain(4);
+            ensure!(ui.get_maintenance_busy(), "backup did not start");
+            let path = dir.join("settings/studio-session.json");
+            let before = fs::read(&path)?;
+            let point = ui.get_point();
+            ui.set_point(point + 1);
+            ui.invoke_checkpoint();
+            ui.set_point(point);
+            ensure!(fs::read(path)? == before, "session changed during backup");
         }
         4 => {
             ensure!(

@@ -47,6 +47,9 @@ pub fn connect(ui: &Desktop, state: Rc<RefCell<State>>) {
             ui.set_result_text("请先解决保存冲突".into());
             return;
         }
+        if op == "backup" {
+            ui.invoke_checkpoint();
+        }
         let s = state.borrow();
         if matches!(action, 1 | 2)
             && !catalog::file(&s.drafts, "analytics/official/stats.sqlite3")
