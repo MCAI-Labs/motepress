@@ -4,7 +4,7 @@ resolver = "3"
 default-members = ["apps/cli"]
 
 [workspace.package]
-version = "0.8.41"
+version = "0.8.45"
 edition = "2024"
 license = "Apache-2.0"
 repository = "https://github.com/MCAI-Labs/motepress"

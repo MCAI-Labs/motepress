@@ -664,6 +664,16 @@ fn main() -> Result<()> {
         check_output(&dest, &state.workspace, &state.library)?;
         fs::create_dir(&dest)?;
         if catalog::file(&state.drafts, "analytics/official/stats.sqlite3")?.is_file() {
+            let drafts = state.drafts.clone();
+            let weak = ui.as_weak();
+            ui.on_official(move |days| {
+                if days > 0
+                    && let Some(ui) = weak.upgrade()
+                {
+                    ui.set_official_days(days);
+                    official::view(&ui, &drafts);
+                }
+            });
             official::view(&ui, &state.drafts);
             ui.set_bound_alias(official::binding(&state.drafts)?.unwrap_or_default().into());
             ui.set_account_note(official::inspect(&state.drafts, false)?.into());

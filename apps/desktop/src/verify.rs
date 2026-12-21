@@ -499,6 +499,30 @@ pub fn snapshot(ui: &Desktop, out: PathBuf) -> Result<()> {
             if !ui.get_official_text().is_empty() {
                 ui.set_page(17);
                 let _ = capture(&ui, &target, "official");
+                for (i, name) in [
+                    (1, "article"),
+                    (2, "comparison"),
+                    (3, "reports"),
+                    (0, "dashboard"),
+                ] {
+                    ui.set_insight(i);
+                    ui.invoke_official(7);
+                    let _ = capture(&ui, &target, name);
+                    if i == 1 && ui.get_article_list().row_count() > 1 {
+                        ui.set_article_pos(1);
+                        ui.invoke_official(7);
+                        let _ = capture(&ui, &target, "article-2");
+                        ui.set_article_pos(0);
+                    } else if i == 2 {
+                        ui.set_compare_day(3);
+                        ui.invoke_official(7);
+                        let _ = capture(&ui, &target, "comparison-3");
+                        ui.set_compare_day(1);
+                    } else if i == 3 {
+                        ui.invoke_official(30);
+                        let _ = capture(&ui, &target, "report-month");
+                    }
+                }
                 ui.set_page(4);
                 let _ = capture(&ui, &target, "overview");
                 ui.set_page(18);
@@ -508,6 +532,21 @@ pub fn snapshot(ui: &Desktop, out: PathBuf) -> Result<()> {
         let _ = slint::quit_event_loop();
     });
     ui.run()?;
+    if !ui.get_official_text().is_empty() {
+        for tag in [
+            "dashboard",
+            "article",
+            "comparison",
+            "comparison-3",
+            "reports",
+            "report-month",
+        ] {
+            ensure!(
+                out.join(format!("{tag}.png")).metadata()?.len() > 0,
+                "missing {tag}"
+            );
+        }
+    }
     ensure!(out.join("checks.png").is_file(), "snapshot failed");
     Ok(())
 }

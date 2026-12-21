@@ -1,5 +1,7 @@
 //! Official statistics live in a separate store. Never write schedules or legacy reports.
 use super::*;
+#[path = "insights.rs"]
+mod insights;
 use motepress_wechat::{SERIES, Statistics};
 use rusqlite::{Connection, params};
 use serde_json::Value;
@@ -304,6 +306,13 @@ pub fn sync(base: &Path, account: Option<&str>, days: i64) -> Result<()> {
 pub(super) fn num(v: &Value) -> String {
     v.as_u64().map_or("—".into(), |n| n.to_string())
 }
+fn message_id(item: &Value) -> Option<String> {
+    let id = &item["msgid"];
+    id.as_str()
+        .map(str::to_owned)
+        .or_else(|| id.as_u64().map(|n| n.to_string()))
+        .filter(|s| !s.is_empty())
+}
 fn clean(s: &str) -> String {
     let mut v = s.replace(['\r', '\n', '\t', '|'], " ");
     if v.trim_start().starts_with(['=', '+', '-', '@']) {
@@ -350,6 +359,10 @@ fn source(v: &Value) -> String {
         .join(" · ")
 }
 pub struct Summary {
+    end: Date,
+    data: Rows,
+    table: Vec<Vec<String>>,
+    brief_len: usize,
     pub sections: Vec<StatsRow>,
     pub text: String,
     pub bars: Vec<ReadingBar>,
@@ -360,7 +373,7 @@ fn report(c: &Connection, end: Date, span: i64, out: Option<&Path>) -> Result<Su
         c.prepare("SELECT day,kind,data FROM metrics WHERE day BETWEEN ? AND ? ORDER BY day DESC")?;
     let mut data = Rows::new();
     let mut rows = q.query(params![
-        (start - Duration::days(30)).to_string(),
+        (end - Duration::days(89)).to_string(),
         end.to_string()
     ])?;
     while let Some(r) = rows.next()? {
@@ -385,55 +398,23 @@ fn report(c: &Connection, end: Date, span: i64, out: Option<&Path>) -> Result<Su
             "取消关注",
             "累计关注",
             "阅读来源",
+            "净增关注",
         ]
         .into_iter()
         .map(String::from)
         .collect(),
     ];
-    let mut trend = vec![];
     for n in 0..span {
-        let d = (end - Duration::days(n)).to_string();
-        let get = |k: &str| data.get(&(d.clone(), k.into()));
-        let b = &get("getbizsummary")
-            .and_then(|v| v.first())
-            .unwrap_or(&Value::Null)["detail"];
-        let users = get("getusersummary");
-        let mut line = vec![d.clone()];
-        for k in [
-            "read_user",
-            "share_user",
-            "like_user",
-            "zaikan_user",
-            "collection_user",
-            "comment_count",
-        ] {
-            line.push(num(&b[k]));
-        }
-        line.extend([
-            total(users, "new_user"),
-            total(users, "cancel_user"),
-            total(get("getusercumulate"), "cumulate_user"),
-            source(b),
-        ]);
-        trend.push((d, line[1].clone()));
-        table.push(line);
+        table.push(insights::account(&data, end - Duration::days(n)));
     }
-    let max = trend
-        .iter()
-        .filter_map(|(_, v)| v.parse::<u64>().ok())
-        .max()
-        .unwrap_or(1)
-        .max(1);
-    let bars = trend
-        .into_iter()
-        .rev()
-        .map(|(d, v)| ReadingBar {
-            stamp: d[5..].into(),
-            ratio: v.parse::<u64>().unwrap_or(0) as f32 / max as f32,
-            amount: v.into(),
-            source: "官方".into(),
-        })
-        .collect();
+    let bars = insights::chart(
+        table
+            .iter()
+            .skip(1)
+            .rev()
+            .map(|r| (r[0][5..].to_owned(), r[1].clone()))
+            .collect(),
+    );
     let mut articles = vec![
         vec![
             "文章",
@@ -497,10 +478,8 @@ fn report(c: &Connection, end: Date, span: i64, out: Option<&Path>) -> Result<Su
     for ((_, kind), list) in &data {
         if kind == "getarticletotaldetail" {
             for item in list {
-                by_id.insert(
-                    item["msgid"].to_string(),
-                    clean(item["title"].as_str().unwrap_or("")),
-                );
+                let Some(id) = message_id(item) else { continue };
+                by_id.insert(id, clean(item["title"].as_str().unwrap_or("")));
             }
         }
     }
@@ -512,7 +491,7 @@ fn report(c: &Connection, end: Date, span: i64, out: Option<&Path>) -> Result<Su
             continue;
         }
         for item in list {
-            let id = item["msgid"].to_string();
+            let Some(id) = message_id(item) else { continue };
             let entry = per_day.entry((day, id.clone())).or_insert_with(|| {
                 vec![
                     day.clone(),
@@ -535,7 +514,33 @@ fn report(c: &Connection, end: Date, span: i64, out: Option<&Path>) -> Result<Su
         "分享人数".into(),
     ]];
     daily.extend(per_day.into_values().rev());
-    let mut sections = vec![];
+    let failures = if c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='failures' AND type='table')",
+        [],
+        |r| r.get::<_, bool>(0),
+    )? {
+        c.query_row(
+            "SELECT count(*) FROM failures WHERE day BETWEEN ? AND ?",
+            params![start.to_string(), end.to_string()],
+            |r| r.get(0),
+        )?
+    } else {
+        0
+    };
+    let prev = insights::account(&data, start - Duration::DAY);
+    let mut sections = insights::brief(&table, &prev, failures);
+    let brief_len = sections.len();
+    let report_type = match span {
+        1 => "日报",
+        7 => "滚动周报",
+        _ => "滚动月报",
+    };
+    text = format!("# {report_type} · {end}\n\n{text}\n");
+    for r in &sections[1..] {
+        text.push_str(&format!("- **{}**  {}\n", r.title, r.detail));
+    }
+    text.push_str("\n阅读波动提醒采用日差至少 5 人且变化至少 50% 的规则，前日为零时只看人数。净增关注为负也会提醒。\n");
+
     for (name, lines) in [
         ("文章累计数据（区间内最后一条）", &articles),
         ("账号每日数据", &table),
@@ -589,6 +594,10 @@ fn report(c: &Connection, end: Date, span: i64, out: Option<&Path>) -> Result<Su
         }
     }
     Ok(Summary {
+        end,
+        data,
+        table,
+        brief_len,
         text,
         bars,
         sections,
@@ -602,12 +611,11 @@ pub(super) fn view(ui: &Desktop, base: &Path) {
         report(&c, yesterday(), ui.get_official_days().into(), None)
     };
     match get() {
-        Ok(s) => {
-            ui.set_official_text(s.text.lines().next().unwrap_or_default().into());
-            ui.set_stat_rows(model(s.sections));
-            ui.set_official_bars(model(s.bars));
-        }
+        Ok(s) => insights::render(ui, s),
         Err(e) => {
+            ui.set_figures(ModelRc::default());
+            ui.set_article_list(ModelRc::default());
+            ui.set_section_list(ModelRc::default());
             ui.set_stat_rows(ModelRc::default());
             ui.set_official_bars(ModelRc::default());
             ui.set_official_text(e.to_string().into());
@@ -770,6 +778,14 @@ mod tests {
         for days in [1, 7, 30] {
             let r = report(&c, d, days, Some(base))?;
             assert!(r.text.contains("25.0%"));
+            assert_eq!(
+                fs::read_to_string(base.join(format!("{d}-{days}d.md")))?,
+                r.text
+            );
+            assert!(r.text.contains("变化提醒"));
+            assert!(
+                fs::read_to_string(base.join(format!("{d}-{days}d.account.csv")))?.contains("净增")
+            );
             assert!(
                 fs::read_to_string(base.join(format!("{d}-{days}d.articles.csv")))?
                     .contains("'=test")
