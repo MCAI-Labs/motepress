@@ -239,7 +239,23 @@ def migration(workspace, drafts, home, run, apply=False):
     return "旧采集已停用，历史及验收保留。备份 "+str(saved)
 
 
-def dashboard(workspace, drafts, home, run):
+def compatibility(exe, bundled):
+    if bundled is None:
+        return ""
+    try:
+        def sha(path):
+            check(path.is_file() and path.resolve(strict=True) == path, "路径异常")
+            h = hashlib.sha256()
+            with path.open("rb") as stream:
+                for chunk in iter(lambda: stream.read(1024*1024), b""):
+                    h.update(chunk)
+            return h.digest()
+        return " · 与桌面同构建" if sha(exe) == sha(bundled) else " · 构建不同，升级前检查兼容性"
+    except (OSError, ValueError):
+        return " · 组件身份未知"
+
+
+def dashboard(workspace, drafts, home, run, bundled=None):
     out = []
     folder = home / "Library/LaunchAgents"
     for path in sorted(folder.glob("org.mcai-labs.motepress.*.plist")):
@@ -252,7 +268,7 @@ def dashboard(workspace, drafts, home, run):
             if label.endswith(".analytics") and str(drafts) in args and str(workspace) in args:
                 name = "旧版采集 v"+version_of(Path(args[0]))
             elif "verify" in args and (str(workspace) in args or any(a.startswith(str(drafts/"handoffs")+"/") for a in args)):
-                name = "自动验收 · "+label.rsplit(".", 1)[-1]
+                name = "自动验收 · "+label.rsplit(".", 1)[-1]+compatibility(Path(args[0]), bundled)
             else:
                 continue
             probe = run("print", "gui/%d/%s" % (os.getuid(), label))
@@ -393,7 +409,10 @@ def main(args):
                 note += "\n"+progress(drafts)[1]
             except (ValueError, OSError, KeyError, TypeError, OverflowError):
                 note += "\n后台记录异常"
-            note += "\n"+dashboard(workspace, drafts, Path.home(), control)
+            note += "\n桌面 v"+version
+            if note.startswith("官方统计 v") and not note.startswith("官方统计 v"+version+" "):
+                note += " · 统计版本不同，保留原服务"
+            note += "\n"+dashboard(workspace, drafts, Path.home(), control, exe.with_name("motepress"))
     print(json.dumps([note, [p.name for p in snapshots(vault)]]))
 
 

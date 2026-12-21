@@ -1,4 +1,4 @@
-# MotePress Desktop · v0.8.67
+# MotePress Desktop · v0.8.69
 
 Rust + Slint 桌面正式版。使用系统窗口和软件渲染，日常编辑不启动 HTTP 服务或浏览器。Web Studio 仍可单独运行。
 
@@ -216,3 +216,14 @@ python3 -B tools/verify/desktop_restart.py "$EXE" "$WORKSPACE" "$LIBRARY"
 第一条命令使用 `--verify-ui DIR --verify-restart -` 创建三个固定测试位置。后续进程读取上一轮的 studio-session.json，检查标签顺序、固定状态、中文选区、源文位置和预览目标误差（最多 1 个逻辑像素）。脚本在临时目录中运行，结束后清除副本。第二条命令另做滚轮双向联动、编辑、撤销和重排测试，输出目录必须尚不存在。合成键盘事件不能代替系统输入法实测。
 
 macOS 交付前在临时目录复制旧应用，校验签名并保留原件。用 `bash apps/desktop/macos/package.sh "$STAGE"` 生成新包，在临时安装路径切换版本，执行上述两项检查，再还原旧包并核对版本、内容和签名。对比测试前后的文章、排期和验收目录。不要在此流程中安装后台任务或连接线上账号。
+
+### macOS 离线组件维护
+
+任务中心对比桌面和官方统计的版本，按 SHA-256 比对验收程序和随包 CLI。构建不同不代表任务失败。签名预检只核对标识、运行时和 Apple Events 声明，不触发文稿或 Chrome 授权，也不能证明系统已授权。
+
+```sh
+bash apps/desktop/macos/check-signature.sh "$candidate"
+python3 -I -B apps/desktop/macos/components.py desktop "$candidate" "$installed"
+```
+
+两个路径均为真实绝对路径，分别指向新旧 MotePress.app。组件可选 desktop、official（独立统计应用）或 verify（目标为独立 motepress 文件）。默认只读。仅在维护窗口、已确认无待执行任务并从可信构建取得摘要后追加 `--apply SHA256`。禁止根据未知来源包自己打印的摘要直接授权。本地临时签名无法证明开发者身份。工具不卸载服务，目标在用、后台加载状态未知或验收任务未完成会拒绝替换对应程序。失败时恢复原件。成功后保留备份，可将源替换为该备份并使用 `--rollback --apply 原摘要`。不变更文章、排期或授权。
