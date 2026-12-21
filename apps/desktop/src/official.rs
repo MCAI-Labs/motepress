@@ -657,6 +657,10 @@ pub fn connect(ui: &Desktop, base: PathBuf) {
             view(&ui, &base);
             return;
         }
+        if ui.get_isolated() {
+            ui.set_sync_note("测试空间禁止在线统计".into());
+            return;
+        }
         if ui.get_sync_busy() || ui.get_working() {
             return;
         }

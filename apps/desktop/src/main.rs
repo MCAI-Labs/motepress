@@ -22,6 +22,7 @@ mod daily;
 mod desk;
 mod edition;
 mod history;
+mod isolation;
 mod live;
 mod maintenance;
 mod metrics;
@@ -65,6 +66,12 @@ struct Args {
     /// Number of days ending yesterday (Beijing time)
     #[arg(long, requires = "collect_daily", default_value_t = 3)]
     stats_days: i64,
+    /// Edit disposable local copies without account access or online actions.
+    #[arg(long,conflicts_with_all=["read_only","verify_ui","snapshot_checks","probe_stats","export_report","task_status","collect_daily"])]
+    sandbox: bool,
+    /// Browse a disposable snapshot with no editor or write callbacks.
+    #[arg(long,conflicts_with_all=["verify_ui","snapshot_checks","probe_stats","export_report","task_status","collect_daily"])]
+    read_only: bool,
     /// Local JSON profile with absolute workspace, library and drafts paths
     #[arg(long, conflicts_with_all=["workspace","library","drafts"])]
     profile: Option<PathBuf>,
@@ -390,7 +397,20 @@ fn connect(ui: &Desktop, state: State) -> slint::Timer {
     official::connect(ui, state.drafts.clone());
     daily::connect(ui, state.drafts.clone());
     let state = Rc::new(RefCell::new(state));
-    account::connect(ui, state.clone());
+    if !ui.get_isolated() {
+        account::connect(ui, state.clone());
+        let data = state.clone();
+        let weak = ui.as_weak();
+        ui.on_open_copy(move |reader| {
+            let ui = weak.unwrap();
+            if ui.invoke_flush() && !ui.get_save_failed() {
+                ui.set_status(match isolation::launch(&data.borrow(), reader) {
+                    Ok(()) => "正在打开独立窗口".into(),
+                    Err(e) => format!("打开失败 · {e}").into(),
+                });
+            }
+        });
+    }
     maintenance::connect(ui, state.clone());
     organize::connect(ui, state.clone());
     writing::connect(ui);
@@ -399,7 +419,9 @@ fn connect(ui: &Desktop, state: State) -> slint::Timer {
     assist::connect(ui);
     panels::connect(ui, state.clone());
     operations::connect(ui, state.clone());
-    checks::connect(ui, state.clone());
+    if !ui.get_isolated() {
+        checks::connect(ui, state.clone());
+    }
     let weak = ui.as_weak();
     ui.on_pick(move |iso| {
         if let Some(d) = calendar::parse(&iso) {
@@ -495,7 +517,10 @@ fn connect(ui: &Desktop, state: State) -> slint::Timer {
     let weak = ui.as_weak();
     ui.on_recheck(move |id| {
         let ui = weak.unwrap();
-        if ui.get_review_busy() || !ui.get_stories().iter().any(|s| s.id == id && s.can_recheck) {
+        if ui.get_isolated()
+            || ui.get_review_busy()
+            || !ui.get_stories().iter().any(|s| s.id == id && s.can_recheck)
+        {
             return;
         }
         let data = data.borrow();
@@ -620,12 +645,14 @@ fn main() -> Result<()> {
             .then(|| base.join("desktop.json"))
             .filter(|p| p.exists())
     });
+    let scratch = args.sandbox || args.read_only;
+    let isolated = scratch || args.verify_ui.is_some() || args.snapshot_checks.is_some();
     let feed = metrics::Feed::default();
     let mut remote = None;
     let mut avatar = None;
     let (workspace, library, default_drafts) = if let Some(path) = &profile {
         let p = Profile::read(path)?;
-        if args.verify_ui.is_none() {
+        if !isolated {
             remote = p.wechat;
         }
         if let Some(pic) = p.avatar {
@@ -660,7 +687,12 @@ fn main() -> Result<()> {
             .unwrap_or_else(|| library.join("desktop-drafts"));
         (workspace, library, drafts)
     };
-    let drafts = if let Some(output) = &args.verify_ui {
+    let temp = scratch
+        .then(|| isolation::snapshot(&default_drafts))
+        .transpose()?;
+    let drafts = if let Some(temp) = &temp {
+        temp.path().to_owned()
+    } else if let Some(output) = &args.verify_ui {
         ensure!(args.drafts.is_none(), "verification uses fresh copies");
         check_output(output, &workspace, &library)?;
         fs::create_dir(output)?;
@@ -681,7 +713,7 @@ fn main() -> Result<()> {
             docs.insert(id.to_string(), doc);
         }
     }
-    if args.verify_ui.is_none() && args.snapshot_checks.is_none() {
+    if !isolated {
         remote = account::load(&drafts, remote)?;
     }
     let mut state = State {
@@ -694,18 +726,18 @@ fn main() -> Result<()> {
         docs,
     };
     let ui = Desktop::new()?;
+    ui.set_isolated(isolated);
+    ui.set_disposable(scratch);
     ui.set_build_version(env!("CARGO_PKG_VERSION").into());
     operations::preferences(&state.drafts, &ui)?;
-    workspace::configure(
-        &ui,
-        &state,
-        profile.as_deref(),
-        args.verify_ui.is_some() || args.snapshot_checks.is_some(),
-    )?;
+    workspace::configure(&ui, &state, profile.as_deref(), isolated)?;
     state.apply(
         &ui,
         tasks::load(&state.workspace, &state.library, &state.drafts)?,
     )?;
+    if args.read_only {
+        return isolation::reader(&ui, state);
+    }
     let probe = args
         .verify_restart
         .as_deref()
@@ -745,7 +777,7 @@ fn main() -> Result<()> {
     if recovered > 0 {
         ui.set_status(format!("{recovered} 份中断编辑已保留，请在版本历史中比较恢复").into());
     }
-    let _alerts = alerts::watch(&ui, args.verify_ui.is_none());
+    let _alerts = alerts::watch(&ui, !isolated);
     let copies = state.drafts.clone();
     let _refresh = connect(&ui, state);
     studio::connect(&ui, &copies)?;

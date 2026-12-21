@@ -55,7 +55,10 @@ component Action inherits Rectangle {
 export struct Media {key:string, picture:image, usage:string}
 export struct Revision {key:string, label:string}
 export component Desktop inherits Window {
-    title: "MotePress Desktop";
+    in property<bool> isolated;
+    in property<bool> disposable;
+    callback open-copy(bool);
+    title: "MotePress Desktop   /   " + (root.isolated?"测试工作空间 · 临时副本":"正式工作空间");
     in property<bool> collection-failed;
     in property<string> task-status:"正在读取后台任务…";
     Timer {running:root.page==2;interval:60s;triggered=>{root.maintain(10);}}
@@ -301,8 +304,9 @@ export component Desktop inherits Window {
             padding-left:24px;padding-right:24px;spacing:15px;
             Image {source:@image-url("icon.svg");width:35px;image-fit:contain;}
             Label {text:"MotePress Desktop";font-size:20px;font-weight:800;color:white;}
+            Label {text:root.isolated?(root.disposable?"测试空间   ·   退出即清除":"自动验证   ·   离线副本"):"正式空间   ·   本地自动保存";font-size:14px;color:root.isolated?#ffb670:#b8d7fa;font-weight:700;}
             Label {text:root.brand;horizontal-alignment:right;color:white;font-weight:600;}
-            Label {text:root.stale?"●  刷新异常":"●  本地已连接";color:root.stale?#ffac65:#73e2ba;width:126px;}
+            Label {text:root.stale?"●  刷新异常":root.isolated?"●  禁止上线":"●  本地已连接";color:root.stale?#ffac65:#73e2ba;width:126px;}
             Action {height:60px;rail:true;caption:"⚙  设置";width:94px;tap=>{root.page=7;}}
             Action {height:60px;rail:true;caption:root.dark?"◐  浅色":"◑  深色";width:94px;tap=>{root.dark=!root.dark;}}
         }
@@ -879,7 +883,11 @@ export component Desktop inherits Window {
                         Note {text:["排期与验收 · 只读","稿件与素材 · 只读","桌面副本 · 已独占锁定"][i];color:Colors.accent;}
                         Label {text:path;wrap:word-wrap;}
                     }
-                    Action {caption:"打开其他工作区配置…";active:true;tap=>{root.open-profile(-1);}}
+                    if !root.isolated:HorizontalLayout {height:40px;spacing:10px;
+                        Action {caption:"打开其他工作区配置…";active:true;tap=>{root.open-profile(-1);}}
+                        Action {caption:"临时测试窗口";tap=>{root.open-copy(false);}}
+                        Action {caption:"只读快照";tap=>{root.open-copy(true);}}
+                    }
                     Note {text:"最近打开   /   选择配置后在独立窗口打开";height:28px;}
                     ScrollView {
                         horizontal-scrollbar-policy:always-off;
@@ -1010,6 +1018,8 @@ export component Desktop inherits Window {
                             }
                             if root.tools:HorizontalLayout {height:37px;spacing:6px;
                                 ComboBox {model:root.insert-images;selected(v)=>{if self.current-index>0 {editor.focus();root.insert("\n\n![]("+v+")\n");self.current-index=0;}}}
+                                Action {height:35px;caption:"复制";width:54px;tap=>{editor.focus();editor.copy();}}
+                                Action {height:35px;caption:"粘贴";width:54px;tap=>{editor.focus();if editor.preedit-text=="" {editor.paste();}}}
                                 Action {height:35px;caption:"加行";width:54px;tap=>{editor.assist("row");}}
                                 Action {height:35px;caption:"加列";width:54px;tap=>{editor.assist("column");}}
                                 Action {height:35px;caption:"补全";active:root.smart;width:54px;tap=>{root.smart=!root.smart;}}
@@ -1064,6 +1074,7 @@ export component Desktop inherits Window {
                                     changed cursor-position-byte-offset=>{root.point=self.cursor-position-byte-offset;}
                                     changed anchor-position-byte-offset=>{root.mark=self.anchor-position-byte-offset;}
                                     function assist(key:string)->bool {
+                                        if self.preedit-text!="" {return false;}
                                         let a=root.suggest(self.text,self.anchor-position-byte-offset,self.cursor-position-byte-offset,key);
                                         if !a.handled {
                                             if key=="row" || key=="column" {root.status="请把光标放入列数一致、带首尾竖线的 Markdown 表格";}
@@ -1079,6 +1090,7 @@ export component Desktop inherits Window {
                                         return true;
                                     }
                                     function revise-text(op:string){
+                                        if self.preedit-text!="" {return;}
                                         let result=root.revise(op,self.anchor-position-byte-offset,self.cursor-position-byte-offset);
                                         if result.start<0{return;}
                                         self.focus();
@@ -1086,6 +1098,7 @@ export component Desktop inherits Window {
                                         if op!="上一处" && op!="下一处"{root.insert(result.body);}
                                     }
                                     function apply-format(style:string) {
+                                        if self.preedit-text!="" {return;}
                                         self.focus();
                                         let change=root.format-text(self.text,self.anchor-position-byte-offset,self.cursor-position-byte-offset,style);
                                         self.set-selection-offsets(change.start,change.end);
@@ -1101,7 +1114,9 @@ export component Desktop inherits Window {
                                     // The text input rejects synthetic text while Command/Control is down.
                                     property<string> pending-style;
                                     changed has-focus=>{if !self.has-focus {self.pending-style="";}}
+                                    changed preedit-text=>{if self.preedit-text!="" {self.pending-style="";self.after-edit=-1;}}
                                     key-released(event)=>{
+                                        if self.preedit-text!="" {return reject;}
                                         if self.pending-style!="" && !event.modifiers.control {
                                             let style=self.pending-style;
                                             self.pending-style="";
@@ -1111,7 +1126,12 @@ export component Desktop inherits Window {
                                         return reject;
                                     }
                                     key-pressed(event)=>{
-                                        if event.modifiers.control {
+                                        // The IME owns Enter, Escape and shortcuts during composition.
+                                        if self.preedit-text!="" {return reject;}
+                                        if event.modifiers.control && !event.modifiers.alt {
+                                            if event.text=="v" {self.paste();return accept;}
+                                            if event.text=="c" {self.copy();return accept;}
+                                            if event.text=="x" {self.cut();return accept;}
                                             if event.text=="s" {root.edit();root.flush();return accept;}
                                             if event.text=="b" {self.pending-style="B";return accept;}
                                             if event.text=="i" {self.pending-style="I";return accept;}
@@ -1122,7 +1142,7 @@ export component Desktop inherits Window {
                                             if event.text=="f" {root.tools=true;root.focus-search=true;return accept;}
                                             if event.text=="." {root.writing=!root.writing;return accept;}
                                         }
-                                        if root.smart && !root.synthetic && !event.modifiers.control && !event.modifiers.alt && self.preedit-text=="" && (event.text==Key.Return || event.text=="(" || event.text=="[" || event.text=="{" || event.text=="（" || event.text=="【" || event.text=="「" || event.text==")" || event.text=="]" || event.text=="}" || event.text=="）" || event.text=="】" || event.text=="」") {
+                                        if root.smart && !root.synthetic && !event.modifiers.control && !event.modifiers.alt && self.preedit-text=="" && (event.text==Key.Return || event.text=="(" || event.text=="[" || event.text=="{" || event.text=="（" || event.text=="【" || event.text=="「" || event.text=="《" || event.text=="“" || event.text=="‘" || event.text=="》" || event.text=="”" || event.text=="’" || event.text==")" || event.text=="]" || event.text=="}" || event.text=="）" || event.text=="】" || event.text=="」") {
                                             if self.assist(event.text==Key.Return?"\n":event.text){return accept;}
                                         }
                                         if event.text==Key.Escape && root.writing {root.writing=false;return accept;}
@@ -1239,6 +1259,37 @@ export component Desktop inherits Window {
                 Action {height:30px;width:80px;caption:root.busy?"读取中…":"刷新";tap=>{root.refresh();}}
             }
         }
+        }
+    }
+}
+
+export struct Reading {name:string,body:string,info:string}
+export component Reader inherits Window {
+    title:"MotePress Desktop   /   只读快照";
+    preferred-width:1024px;preferred-height:700px;
+    in property<[Reading]> items;
+    property<int> selected;
+    VerticalLayout {
+        Rectangle {
+            height:60px;background:#102640;
+            Text {x:24px;text:"MotePress   /   只读快照     ·     仅供查看和复制，关闭后删除临时文件";font-size:17px;color:#ade2ff;vertical-alignment:center;}
+        }
+        HorizontalLayout {
+            padding:20px;spacing:20px;
+            ScrollView {
+                width:265px;
+                VerticalLayout {
+                    alignment:start;spacing:5px;
+                    for item[i] in root.items: Action {height:44px;caption:item.name;active:root.selected==i;tap=>{root.selected=i;}}
+                }
+            }
+            if root.items.length==0:Label {text:"没有可查看的本地稿件";}
+            if root.items.length>0:VerticalLayout {
+                spacing:10px;
+                Label {text:root.items[root.selected].name;height:44px;font-size:22px;}
+                Note {text:root.items[root.selected].info;wrap:word-wrap;height:58px;}
+                TextEdit {text:root.items[root.selected].body;read-only:true;wrap:word-wrap;}
+            }
         }
     }
 }

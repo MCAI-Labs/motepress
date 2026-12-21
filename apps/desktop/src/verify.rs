@@ -568,6 +568,22 @@ fn step(ui: &Desktop, out: &Path, n: usize) -> Result<bool> {
 }
 pub fn exercise(ui: &Desktop, output: PathBuf) -> Result<()> {
     ensure!(ui.get_stories().row_count() > 0, "empty catalog");
+    ensure!(
+        ui.get_isolated() && !ui.get_online(),
+        "unsafe verification window"
+    );
+    ui.invoke_maintain(1);
+    ensure!(
+        !ui.get_maintenance_busy()
+            && ui.get_maintenance_ticket().is_empty()
+            && ui.get_result_text().contains("不能操作"),
+        "background mutation gate"
+    );
+    ui.invoke_official(0);
+    ensure!(
+        !ui.get_sync_busy() && ui.get_sync_note().contains("禁止"),
+        "account gate"
+    );
     let weak = ui.as_weak();
     let timer = slint::Timer::default();
     let result = Rc::new(RefCell::new(Err(anyhow::anyhow!(

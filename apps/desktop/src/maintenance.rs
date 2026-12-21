@@ -11,6 +11,11 @@ pub fn connect(ui: &Desktop, state: Rc<RefCell<State>>) {
     let weak = ui.as_weak();
     ui.on_maintain(move |action| {
         let ui = weak.unwrap();
+        if ui.get_isolated() && (ui.get_disposable() || !matches!(action, 4..=7)) {
+            ui.set_result_text("测试空间不能操作后台服务".into());
+            ui.set_task_status("测试空间未连接后台服务".into());
+            return;
+        }
         if ui.get_maintenance_busy() {
             return;
         }

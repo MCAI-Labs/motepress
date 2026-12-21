@@ -19,13 +19,16 @@ fn suggestion(text: &str, a: i32, b: i32, key: &str) -> Assist {
     let raw = line.trim_start();
     let indent = &line[..line.len() - raw.len()];
     match key {
-        "(" | "[" | "{" | "（" | "【" | "「" => {
+        "(" | "[" | "{" | "（" | "【" | "「" | "《" | "“" | "‘" => {
             let close = match key {
                 "(" => ")",
                 "[" => "]",
                 "{" => "}",
                 "（" => "）",
                 "【" => "】",
+                "《" => "》",
+                "“" => "”",
+                "‘" => "’",
                 _ => "」",
             };
             if prefix.ends_with('\\') || text[q..].starts_with(close) {
@@ -34,7 +37,9 @@ fn suggestion(text: &str, a: i32, b: i32, key: &str) -> Assist {
             action.body = format!("{key}{selection}{close}").into();
             action.caret = (q + key.len()) as i32;
         }
-        ")" | "]" | "}" | "）" | "】" | "」" if p == q && text[q..].starts_with(key) => {
+        ")" | "]" | "}" | "）" | "】" | "」" | "》" | "”" | "’"
+            if p == q && text[q..].starts_with(key) =>
+        {
             action.caret = (q + key.len()) as i32;
         }
         "\n" if p == q && (q == text.len() || text[q..].starts_with('\n')) => {
@@ -220,6 +225,22 @@ mod tests {
         assert!(!at_end("```rust\n- a", "\n").handled);
         assert_eq!(at_end("```rust", "\n").body, "\n\n```");
         assert!(!at_end("hello", "\n").handled);
+    }
+    #[test]
+    fn chinese_selection_and_closing_keys() {
+        for (open, close) in [
+            ("《", "》"),
+            ("“", "”"),
+            ("‘", "’"),
+            ("【", "】"),
+            ("（", "）"),
+        ] {
+            let item = suggestion("中🦀文", 7, 3, open);
+            assert_eq!(item.body.as_str(), format!("{open}🦀{close}"));
+            assert_eq!(item.caret, 10);
+            assert_eq!(suggestion(&format!("中{close}"), 3, 3, close).caret, 6);
+            assert!(!suggestion("中文", 1, 1, open).handled);
+        }
     }
     #[test]
     fn utf8_and_code() {
