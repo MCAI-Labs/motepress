@@ -459,3 +459,57 @@ fn notification_is_not_delivery() {
             && label.contains("实际送达未核实")
     );
 }
+
+#[test]
+fn verification_state_across_midnight() -> Result<()> {
+    use serde_json::json;
+    let t = tempfile::tempdir()?;
+    let root = t.path();
+    fs::create_dir(root.join("schedules"))?;
+    let dir = root.join("verification/demo");
+    fs::create_dir_all(&dir)?;
+    let plan = json!({
+        "id":"demo","schema":2,"title":"Example","author":"Author",
+        "brand":"Test","at":"2026-01-01 23:59","audience":"all","source":""
+    });
+    fs::write(root.join("schedules/demo.schedule.json"), plan.to_string())?;
+    let entry = |now| crate::entry(root, root, "demo".into(), now);
+    assert_eq!(entry("2026-01-01 23:58")?.check, "未注册验收");
+    let next = PrimitiveDateTime::parse(
+        "2026-01-02 00:04",
+        format_description!("[year]-[month]-[day] [hour]:[minute]"),
+    )?
+    .assume_offset(time::macros::offset!(+8))
+    .unix_timestamp();
+    let mut job = json!({"task":plan,"next":next,"done":false,"attempts":0});
+    let write_job = |job: &Value| fs::write(dir.join("job.json"), job.to_string());
+    write_job(&job)?;
+    let initial = entry("2026-01-01 23:58")?;
+    assert_eq!(
+        (initial.state, initial.check.as_str()),
+        ("已排期", "等待验收")
+    );
+    let due = entry("2026-01-02 00:04")?;
+    assert_eq!((due.state, due.check.as_str()), ("待核实", "已到检查时间"));
+    assert!(is_pending_check(&due.check));
+    job["attempts"] = json!(1);
+    job["next"] = json!(next + 300);
+    write_job(&job)?;
+    let report = dir.join(format!("check-{next}"));
+    fs::create_dir(&report)?;
+    let mut evidence = json!({"id":"demo","checked_at":next,"plan":plan,"passed":false});
+    fs::write(report.join("report.json"), evidence.to_string())?;
+    let retry = entry("2026-01-02 00:05")?;
+    assert_eq!(retry.check, "等待复查");
+    assert!(is_pending_check(&retry.check));
+    evidence["plan"]["title"] = json!("Stale");
+    evidence["page"] = json!({"identity":true});
+    fs::write(report.join("report.json"), evidence.to_string())?;
+    let stale = entry("2026-01-02 00:05")?;
+    assert_eq!(
+        (stale.state, stale.check.as_str()),
+        ("待核实", "缺少有效报告")
+    );
+    assert!(!is_pending_check(&stale.check));
+    Ok(())
+}

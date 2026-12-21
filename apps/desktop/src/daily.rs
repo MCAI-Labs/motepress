@@ -159,7 +159,7 @@ fn report(book: &Book, date: &str) -> (Daily, String) {
             .replace(['\n', '\r'], " ")
             .replace('<', "&lt;")
             .replace('[', "\\[");
-        md.push_str(&format!("## {title}\n\n累计阅读 {} · 变化 {} · {} · {review}\n\n| 采样时间 | 阅读 | 已通知 | 失败 | 来源 |\n|---|---:|---:|---:|---|\n",p.reading,change(diff),scope(p)));
+        md.push_str(&format!("## {title}\n\n历史采样阅读 {} · 变化 {} · {} · {review}\n\n| 采样时间 | 阅读 | 已通知 | 通知失败 | 来源 |\n|---|---:|---:|---:|---|\n",p.reading,change(diff),scope(p)));
         let peak = points.iter().map(|(_, p)| p.reading).max().unwrap().max(1);
         let mut bars = Vec::new();
         for &(t, s) in &points {

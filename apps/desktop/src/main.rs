@@ -178,7 +178,7 @@ impl State {
                 row.review = true;
                 row.check = "复验记录异常".into();
             }
-            let can_recheck = row.attempts > 0 && row.next.is_empty() && !row.at.is_empty();
+            let can_recheck = row.attempts > 0 && row.next.is_empty() && !row.checked.is_empty();
             if row.local && !self.docs.contains_key(&row.id) {
                 let doc = Document::open(&self.library, &self.drafts, &row.id, &row.source, true)?;
                 self.docs.insert(row.id.clone(), doc);

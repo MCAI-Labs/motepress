@@ -427,8 +427,20 @@ fn render(j: &Job, r: &Value) -> String {
     md
 }
 
+// Preserve the launch schedule's cadence when a machine wakes between slots.
+fn next_slot(next: i64, interval: i64, now: i64) -> Result<i64> {
+    ensure!((60..=86400).contains(&interval), "invalid retry interval");
+    let elapsed = now.saturating_sub(next).max(0);
+    next.checked_add(elapsed - elapsed % interval)
+        .and_then(|slot| slot.checked_add(interval))
+        .context("retry time overflow")
+}
+
 fn attempt(dir: &Path, j: &mut Job, now: i64, manual: Option<&str>, automatic: bool) -> Result<()> {
     ensure!(now >= stamp(&j.task.at)?, "not published yet");
+    let next = automatic
+        .then(|| next_slot(j.next, j.interval, now))
+        .transpose()?;
     let tmp = tempfile::Builder::new()
         .prefix(".partial-")
         .tempdir_in(dir)?;
@@ -461,10 +473,10 @@ fn attempt(dir: &Path, j: &mut Job, now: i64, manual: Option<&str>, automatic: b
     save(&tmp.path().join("report.md"), md.as_bytes())?;
     fs::rename(tmp.path(), &dest)?;
     save(&dir.join("latest.md"), summary.as_bytes())?;
-    if automatic {
+    if let Some(next) = next {
         j.attempts += 1;
         j.done = report["retryable"] != true || j.attempts > j.retries;
-        j.next = (j.next + j.interval).max(now + 1);
+        j.next = next;
         save(&dir.join("job.json"), &serde_json::to_vec_pretty(j)?)?;
     }
     if report["passed"] != true {
@@ -731,6 +743,15 @@ mod tests {
         assert!(!classify(&json!({"url":"x","page":{"text":false}}), "20:00").1);
         assert!(classify(&json!({"url":"x","page":{"ok":true}}), "20:00").1);
     }
+    #[test]
+    fn wakeup_keeps_next_slot_on_schedule() -> Result<()> {
+        let j = fixture();
+        assert_eq!(next_slot(j.next, 300, j.next + 301)?, j.next + 600);
+        assert_eq!(next_slot(j.next, 300, j.next + 30)?, j.next + 300);
+        assert!(next_slot(j.next, 0, j.next).is_err());
+        Ok(())
+    }
+
     #[test]
     fn pending_retry_recovery_and_exhaustion() {
         let tmp = tempfile::tempdir().unwrap();
