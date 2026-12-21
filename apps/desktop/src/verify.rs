@@ -56,12 +56,13 @@ fn capture(ui: &Desktop, root: &Path, tag: &str) -> Result<()> {
     )?;
     Ok(())
 }
-fn type_key(ui: &Desktop, key: &str) {
+fn type_key(ui: &Desktop, key: impl Into<slint::SharedString>) {
     use slint::platform::WindowEvent;
+    let text = key.into();
     ui.window()
-        .dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+        .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
     ui.window()
-        .dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+        .dispatch_event(WindowEvent::KeyReleased { text });
 }
 
 fn shortcut(ui: &Desktop, key: &str) {
@@ -918,7 +919,50 @@ fn enhanced(ui: &Desktop, out: &Path, phase: &mut i32, n: usize) -> Result<bool>
                 );
             }
             capture(ui, out, "minimum-checks-light")?;
-            println!("1180×720 light/dark editor, preview, calendar and task center OK");
+
+            use slint::platform::{PointerEventButton, WindowEvent};
+            // The first group header sits directly below the title bar and rail padding.
+            let position = slint::LogicalPosition::new(80.0, 90.0);
+            ui.window()
+                .dispatch_event(WindowEvent::PointerMoved { position });
+            ui.window().dispatch_event(WindowEvent::PointerPressed {
+                position,
+                button: PointerEventButton::Left,
+            });
+            ui.window().dispatch_event(WindowEvent::PointerReleased {
+                position,
+                button: PointerEventButton::Left,
+            });
+            ensure!(
+                !ui.get_workbench_expanded()
+                    && ui.get_content_expanded()
+                    && ui.get_publishing_expanded()
+                    && ui.get_page() == 2,
+                "collapsing the workbench must preserve the active page and other groups"
+            );
+            ui.set_dark(true);
+        }
+        40 => {
+            capture(ui, out, "sidebar-collapsed-dark")?;
+            type_key(ui, slint::platform::Key::Return);
+            ensure!(
+                ui.get_workbench_expanded(),
+                "Enter did not expand navigation"
+            );
+            type_key(ui, " ");
+            ensure!(
+                !ui.get_workbench_expanded(),
+                "Space did not collapse navigation"
+            );
+        }
+        41 => {
+            type_key(ui, slint::platform::Key::Tab);
+            type_key(ui, slint::platform::Key::Return);
+            ensure!(
+                !ui.get_content_expanded() && ui.get_page() == 2,
+                "Tab must skip hidden links and reach the next group"
+            );
+            println!("1180×720 light/dark editor, preview, calendar, task center and sidebar OK");
             return Ok(true);
         }
         24 => {

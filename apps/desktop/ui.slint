@@ -41,9 +41,12 @@ component Action inherits Rectangle {
     in property<bool> active;
     in property<bool> selectable;
     in property<bool> rail;
+    in property<length> rail-inset: 16px;
     in property<bool> enabled: true;
     callback tap();
     out property<bool> keyboard-focus: keyboard.has-focus;
+    out property<bool> hovered: area.has-hover;
+    out property<bool> pressed: area.pressed || keyboard.pressed-key;
     height: root.rail ? 35px : 42px;
     border-radius: 9px;
     border-width: keyboard.has-focus ? 2px : 0px;
@@ -61,7 +64,7 @@ component Action inherits Rectangle {
     accessible-action-default => { if root.enabled { keyboard.focus(); root.tap(); } }
     Label {
         text: root.caption;
-        x: root.rail ? 16px : 0px;
+        x: root.rail ? root.rail-inset : 0px;
         width: parent.width - self.x;
         horizontal-alignment: root.rail ? left : center;
         font-weight: 600;
@@ -95,6 +98,56 @@ component Action inherits Rectangle {
         }
     }
 }
+struct NavItem { title:string, destination:int, related:int }
+component NavGroup inherits VerticalLayout {
+    in property<string> heading;
+    in property<[NavItem]> items;
+    in property<int> current;
+    in property<bool> current-group;
+    in-out property<bool> expanded: true;
+    callback navigate(int);
+
+    spacing:2px;
+    Action {
+        height:36px;
+        rail:true;
+        spoken-name:root.heading + (root.expanded ? "，已展开" : "，已收起")
+            + (!root.expanded && root.current-group ? "，包含当前页面" : "");
+        accessible-expandable:true;
+        accessible-expanded:root.expanded;
+        background:self.pressed ? #365372 : self.hovered ? #2b4968 : #1c3855;
+        Label {
+            x:12px; width:78px;
+            text:root.heading;
+            color:#f0f6ff; font-size:15px; font-weight:700;
+            accessible-role:none;
+        }
+        if !root.expanded && root.current-group: Note {
+            text:"当前";
+            x:parent.width - 59px; width:34px;
+            color:#ffad70; font-weight:700;
+            accessible-role:none;
+        }
+        Path {
+            x:parent.width - 22px; y:(parent.height - self.height) / 2;
+            width:12px; height:12px;
+            viewbox-width:12; viewbox-height:12;
+            commands:root.expanded ? "M 2 4 L 6 8 L 10 4" : "M 4 2 L 8 6 L 4 10";
+            fill:transparent; stroke:#d9e7f7; stroke-width:1.8px;
+        }
+        tap=>{root.expanded=!root.expanded;}
+    }
+    if root.expanded: VerticalLayout {
+        spacing:2px;
+        for item in root.items: Action {
+            height:33px; rail:true; rail-inset:24px;
+            selectable:true;
+            caption:item.title;
+            active:root.current==item.destination || root.current==item.related;
+            tap=>{root.navigate(item.destination);}
+        }
+    }
+}
 export struct Media {key:string, picture:image, usage:string}
 export struct Revision {key:string, label:string}
 export component Desktop inherits Window {
@@ -102,6 +155,13 @@ export component Desktop inherits Window {
     in property<bool> disposable;
     callback open-copy(bool);
     title: "MotePress Desktop   /   " + (root.isolated?"测试工作空间 · 临时副本":"正式工作空间");
+    in-out property<bool> workbench-expanded:true;
+    in-out property<bool> content-expanded:true;
+    in-out property<bool> publishing-expanded:true;
+    function navigate-to(page:int) {
+        root.page=page;
+        if page==17 {root.official(root.official-days);}
+    }
     in property<bool> collection-failed;
     in property<string> task-status:"正在读取后台任务…";
     Timer {running:root.page==2;interval:60s;triggered=>{root.maintain(10);}}
@@ -386,13 +446,49 @@ export component Desktop inherits Window {
             width:200px;background:#102640;
             VerticalLayout {
                 padding:14px;spacing:2px;
-                for item[i] in ["工作台","今日概览","发布日历","任务中心","运营分析","内容管理","文章库","创作室","素材库","模板中心","发布管理","微信公众号","GitHub","Zola"]: Rectangle {
-                    property<int> dest:[-1,4,0,2,17,-1,5,1,9,8,-1,11,13,14][i];
-                    height:dest==-1?29px:34px;
-                    if dest==-1: Note {text:item;x:12px;color:#91a9c5;font-weight:700;}
-                    if dest!=-1: Action {rail:true;selectable:true;caption:item;active:root.page==parent.dest || (parent.dest==11 && root.page==12)||(parent.dest==1 && root.page==10);tap=>{root.page=parent.dest;if(root.page==17){root.official(root.official-days);}}}
+                ScrollView {
+                    vertical-stretch:1;
+                    horizontal-scrollbar-policy:always-off;
+                    VerticalLayout {
+                        width:parent.visible-width;
+                        alignment:start; spacing:8px;
+                        NavGroup {
+                            heading:"工作台"; current:root.page;
+                            current-group:root.page==4 || root.page==0 || root.page==2 || root.page==17;
+                            expanded<=>root.workbench-expanded;
+                            items:[
+                                {title:"今日概览",destination:4,related:-1},
+                                {title:"发布日历",destination:0,related:-1},
+                                {title:"任务中心",destination:2,related:-1},
+                                {title:"运营分析",destination:17,related:-1}
+                            ];
+                            navigate(page)=>{root.navigate-to(page);}
+                        }
+                        NavGroup {
+                            heading:"内容管理"; current:root.page;
+                            current-group:root.page==5 || root.page==1 || root.page==10 || root.page==9 || root.page==8;
+                            expanded<=>root.content-expanded;
+                            items:[
+                                {title:"文章库",destination:5,related:-1},
+                                {title:"创作室",destination:1,related:10},
+                                {title:"素材库",destination:9,related:-1},
+                                {title:"模板中心",destination:8,related:-1}
+                            ];
+                            navigate(page)=>{root.navigate-to(page);}
+                        }
+                        NavGroup {
+                            heading:"发布管理"; current:root.page;
+                            current-group:root.page==11 || root.page==12 || root.page==13 || root.page==14;
+                            expanded<=>root.publishing-expanded;
+                            items:[
+                                {title:"微信公众号",destination:11,related:12},
+                                {title:"GitHub",destination:13,related:-1},
+                                {title:"Zola",destination:14,related:-1}
+                            ];
+                            navigate(page)=>{root.navigate-to(page);}
+                        }
+                    }
                 }
-                Rectangle {}
                 Action {caption:"服务与备份";rail:true;selectable:true;active:root.page==16;tap=>{root.page=16;}}
                 Action {caption:"系统设置";rail:true;selectable:true;active:root.page==7;tap=>{root.page=7;}}
                 Action {caption:"关于   /   v" + root.build-version;rail:true;active:root.page==3;tap=>{root.page=3;}}

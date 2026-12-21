@@ -1,4 +1,4 @@
-# MotePress Desktop · v0.8.91
+# MotePress Desktop · v0.8.92
 
 Rust + Slint 桌面正式版。使用系统窗口和软件渲染，日常编辑不启动 HTTP 服务或浏览器。Web Studio 仍可单独运行。
 
@@ -245,6 +245,8 @@ python3 -I -B apps/desktop/macos/components.py desktop "$candidate" "$installed"
 在 macOS 上，先用 `python3 -I -B apps/desktop/macos/components.py COMPONENT CANDIDATE TARGET --preflight` 检查候选签名、目标身份、占用和后台任务状态。COMPONENT 支持 desktop、official 和 verify。后台组件必须处于已卸载且空闲的状态。验收组件还要求所有关联任务已完成。用核准摘要执行安装后，会验证组件版本，失败时恢复原文件。每次只更换所选组件。
 
 ### 窄窗口与键盘
+
+侧栏的「工作台」「内容管理」「发布管理」可独立折叠。点击标题或聚焦后按 Enter、空格即可切换。收起当前分组时，标题显示「当前」，键盘会跳过隐藏条目。折叠状态保留在本次会话中。
 
 空间不足时，创作室提供「正文」和「实时预览」切换。工具栏分行后仍可访问查找、格式化和编辑操作。按钮使用 Tab 聚焦，Enter 或空格激活。标签页可用 Alt 加左右方向键移动，并用带名称的固定及关闭按钮操作。
 
