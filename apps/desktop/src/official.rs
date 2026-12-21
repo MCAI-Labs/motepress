@@ -7,6 +7,23 @@ use rusqlite::{Connection, params};
 use serde_json::Value;
 use time::{Date, Duration};
 
+pub(super) fn export_report(base: &Path, request: &[String]) -> Result<PathBuf> {
+    let [date, span, mode] = request else {
+        anyhow::bail!("需要截止日、天数和导出模式")
+    };
+    let end = insights::center::parse_day(date, yesterday())?;
+    let days = span.parse::<i64>()?;
+    ensure!(
+        matches!(days, 1 | 7 | 30) && matches!(mode.as_str(), "saved" | "rebuilt"),
+        "仅支持 1/7/30 天与 saved/重算 rebuilt 模式"
+    );
+    let c = Connection::open_with_flags(
+        catalog::file(base, "analytics/official/stats.sqlite3")?,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )?;
+    let tx = c.unchecked_transaction()?;
+    insights::center::export(&tx, base, end, days, mode == "saved")
+}
 pub(super) fn yesterday() -> Date {
     (time::OffsetDateTime::now_utc() + Duration::hours(8)).date() - Duration::DAY
 }
@@ -604,14 +621,18 @@ fn report(c: &Connection, end: Date, span: i64, out: Option<&Path>) -> Result<Su
     })
 }
 pub(super) fn view(ui: &Desktop, base: &Path) {
-    let get = || -> Result<Summary> {
+    show(ui, base, false);
+}
+fn show(ui: &Desktop, base: &Path, export: bool) {
+    let get = || -> Result<()> {
         let p = catalog::file(base, "analytics/official/stats.sqlite3")?;
         ensure!(p.is_file(), "首次同步请填写钥匙串账号别名");
         let c = Connection::open_with_flags(p, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-        report(&c, yesterday(), ui.get_official_days().into(), None)
+        let tx = c.unchecked_transaction()?;
+        insights::center::show(ui, base, &tx, export)
     };
     match get() {
-        Ok(s) => insights::render(ui, s),
+        Ok(()) => (),
         Err(e) => {
             ui.set_figures(ModelRc::default());
             ui.set_article_list(ModelRc::default());
@@ -626,6 +647,11 @@ pub fn connect(ui: &Desktop, base: PathBuf) {
     let weak = ui.as_weak();
     ui.on_official(move |days| {
         let ui = weak.unwrap();
+        if days == -1 && ui.get_insight() == 3 {
+            ui.set_export_note("".into());
+            show(&ui, &base, true);
+            return;
+        }
         if days > 0 {
             ui.set_official_days(days);
             view(&ui, &base);

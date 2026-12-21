@@ -503,6 +503,8 @@ pub fn snapshot(ui: &Desktop, out: PathBuf) -> Result<()> {
                     (1, "article"),
                     (2, "comparison"),
                     (3, "reports"),
+                    (4, "analysis"),
+                    (5, "quality"),
                     (0, "dashboard"),
                 ] {
                     ui.set_insight(i);
@@ -521,6 +523,25 @@ pub fn snapshot(ui: &Desktop, out: PathBuf) -> Result<()> {
                     } else if i == 3 {
                         ui.invoke_official(30);
                         let _ = capture(&ui, &target, "report-month");
+                        ui.set_history_day(
+                            (official::yesterday() - time::Duration::DAY)
+                                .to_string()
+                                .into(),
+                        );
+                        ui.invoke_official(1);
+                        let _ = capture(&ui, &target, "history-day");
+                        ui.set_history_day("".into());
+                    } else if i == 4 {
+                        ui.set_range_from(
+                            (official::yesterday() - time::Duration::days(2))
+                                .to_string()
+                                .into(),
+                        );
+                        ui.invoke_official(7);
+                        let _ = capture(&ui, &target, "analysis-3");
+                    } else if i == 5 {
+                        ui.invoke_official(30);
+                        let _ = capture(&ui, &target, "quality-30");
                     }
                 }
                 ui.set_page(4);
@@ -540,6 +561,11 @@ pub fn snapshot(ui: &Desktop, out: PathBuf) -> Result<()> {
             "comparison-3",
             "reports",
             "report-month",
+            "analysis",
+            "analysis-3",
+            "quality",
+            "quality-30",
+            "history-day",
         ] {
             ensure!(
                 out.join(format!("{tag}.png")).metadata()?.len() > 0,

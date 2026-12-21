@@ -1,5 +1,7 @@
 //! Official account days and per-article cumulative snapshots have different denominators.
 use super::*;
+#[path = "center.rs"]
+pub(super) mod center;
 const NA: &str = "—";
 
 fn row(title: impl AsRef<str>, detail: impl AsRef<str>) -> StatsRow {

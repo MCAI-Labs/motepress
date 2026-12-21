@@ -38,6 +38,9 @@ slint::include_modules!();
 #[derive(Parser)]
 #[command(version)]
 struct Args {
+    /// Copy a saved report or rebuild from local statistics (no network).
+    #[arg(long,num_args=3,value_names=["END","DAYS","MODE"],requires="drafts",conflicts_with_all=["probe_stats","task_status","collect_daily","verify_ui","snapshot_checks","profile","library","workspace"])]
+    export_report: Option<Vec<String>>,
     /// Check yesterday's six official APIs for this directory's bound account.
     #[arg(long,requires="drafts",conflicts_with_all=["collect_daily","verify_ui","snapshot_checks","profile","library","workspace"])]
     probe_stats: bool,
@@ -528,6 +531,11 @@ fn protected_outputs() -> Result<()> {
 
 fn main() -> Result<()> {
     let args = Args::parse();
+    if let Some(request) = args.export_report {
+        let base = args.drafts.context("missing drafts")?.canonicalize()?;
+        println!("{}", official::export_report(&base, &request)?.display());
+        return Ok(());
+    }
     if args.task_status {
         let root = args
             .workspace
